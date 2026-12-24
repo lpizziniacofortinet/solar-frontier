@@ -72,7 +72,7 @@ export interface GameState {
   warp: { requested: number; effective: number; reason: string };
   /** First-flight guide steps already done. */
   guide: { target: boolean; autopilot: boolean; warp: boolean; arrived: boolean; docked: boolean; bought: boolean; sold: boolean;
-    job: boolean; jobDone: boolean; scanned: boolean; upgraded: boolean };
+    job: boolean; jobDone: boolean; scanned: boolean; upgraded: boolean; scooped: boolean };
   missions: MissionState;
   /** 0 to 100. Better-paid jobs go to pilots with a name. */
   reputation: number;
@@ -103,7 +103,7 @@ export const createState = (time: number): GameState => ({
   stopping: false,
   warp: { requested: 1, effective: 1, reason: '' },
   guide: { target: false, autopilot: false, warp: false, arrived: false, docked: false, bought: false, sold: false,
-    job: false, jobDone: false, scanned: false, upgraded: false },
+    job: false, jobDone: false, scanned: false, upgraded: false, scooped: false },
   missions: createMissions(),
   reputation: 0,
   scan: null,

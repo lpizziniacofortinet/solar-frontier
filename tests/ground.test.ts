@@ -93,7 +93,7 @@ describe('landing', () => {
     expect(run(sim, 90, () => sim.state.docked === id)).toBeLessThan(80);
     expect(sim.state.docked).toBe(id);
     expect(clearance(sim)).toBeCloseTo(PAD, 5);
-    expect(sim.offers().length).toBeGreaterThan(3);
+    expect(sim.jobs.offers().length).toBeGreaterThan(3);
     // Stay for a while: the ship has to turn with the world.
     sim.setWarp(100_000);
     run(sim, 3);

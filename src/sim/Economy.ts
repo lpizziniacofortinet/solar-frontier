@@ -104,10 +104,5 @@ export function recordTrade(impacts: MarketImpacts, stationId: string, id: strin
   impacts[key(stationId, id)] = { amount: impactAt(impacts, stationId, id, time) + tonnes, time };
 }
 
-/** Tonnes of fuel in a full tank. */
-export const TANK_TONNES = 40;
-/** Credits to repair one percent of the hull. */
+/** Credits to repair one percent of a Wayfarer's hull. */
 export const REPAIR_COST = 18;
-
-export const fuelPricePerPercent = (impacts: MarketImpacts, stationId: string, time: number): number =>
-  listing(impacts, stationId, 'fuel', time).buy * TANK_TONNES / 100;

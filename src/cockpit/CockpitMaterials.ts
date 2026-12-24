@@ -135,30 +135,33 @@ export const LABELS = [
 export type Label = (typeof LABELS)[number];
 export const LABEL_GRID = { columns: 4, rows: 12, aspect: 256 / 85.33 };
 
-function lettering(): THREE.Texture {
-  const c = sheet(1024, '#000'), w = 256, h = 1024 / LABEL_GRID.rows;
-  c.clearRect(0, 0, 1024, 1024);
+/** Letter one place on the sheet of labels. */
+function letter(c: CanvasRenderingContext2D, i: number, text: string): void {
+  const w = 256, h = 1024 / LABEL_GRID.rows, x = (i % LABEL_GRID.columns) * w, y = Math.floor(i / LABEL_GRID.columns) * h;
+  c.clearRect(x, y, w, h);
+  if (text === '#') {
+    c.save(); c.beginPath(); c.rect(x + 2, y + 2, w - 4, h - 4); c.clip();
+    c.fillStyle = '#c98a2b'; c.fillRect(x, y, w, h); c.fillStyle = '#1a1c1d';
+    for (let k = -1; k < 6; k++) { c.beginPath(); c.moveTo(x + k * 52, y + h); c.lineTo(x + k * 52 + 26, y + h); c.lineTo(x + k * 52 + 66, y); c.lineTo(x + k * 52 + 40, y); c.fill(); }
+    c.restore();
+    return;
+  }
+  const warn = text.startsWith('!'), words = text.replace('!', '');
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  LABELS.forEach((text, i) => {
-    const x = (i % LABEL_GRID.columns) * w, y = Math.floor(i / LABEL_GRID.columns) * h;
-    if (text === '#') {
-      c.save(); c.beginPath(); c.rect(x + 2, y + 2, w - 4, h - 4); c.clip();
-      c.fillStyle = '#c98a2b'; c.fillRect(x, y, w, h); c.fillStyle = '#1a1c1d';
-      for (let k = -1; k < 6; k++) { c.beginPath(); c.moveTo(x + k * 52, y + h); c.lineTo(x + k * 52 + 26, y + h); c.lineTo(x + k * 52 + 66, y); c.lineTo(x + k * 52 + 40, y); c.fill(); }
-      c.restore();
-      return;
-    }
-    const warn = text.startsWith('!'), words = text.replace('!', '');
-    let size = 40;
-    c.font = `700 ${size}px ${FONT}`;
-    size *= Math.min(1, (w - 26) / c.measureText(words).width);
-    c.font = `700 ${size}px ${FONT}`;
-    if (warn) { c.fillStyle = '#c98a2b'; c.fillRect(x + 4, y + h / 2 - 25, w - 8, 50); c.fillStyle = '#16191a'; } else c.fillStyle = '#d8dcd6';
-    c.fillText(words, x + w / 2, y + h / 2 + 2);
-  });
-  const t = texture(c, true);
-  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  return t;
+  let size = 40;
+  c.font = `700 ${size}px ${FONT}`;
+  size *= Math.min(1, (w - 26) / c.measureText(words).width);
+  c.font = `700 ${size}px ${FONT}`;
+  if (warn) { c.fillStyle = '#c98a2b'; c.fillRect(x + 4, y + h / 2 - 25, w - 8, 50); c.fillStyle = '#16191a'; } else c.fillStyle = '#d8dcd6';
+  c.fillText(words, x + w / 2, y + h / 2 + 2);
+}
+
+function lettering(): { sheet: CanvasRenderingContext2D; map: THREE.Texture } {
+  const c = sheet(1024, '#000');
+  LABELS.forEach((text, i) => letter(c, i, text));
+  const map = texture(c, true);
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+  return { sheet: c, map };
 }
 
 /** What the metal reflects of the cabin itself: dark walls, light from the screens below and lamps above. */
@@ -215,6 +218,7 @@ export class CockpitMaterials {
   readonly glass: THREE.ShaderMaterial;
   readonly light = cabinUniforms();
   private readonly env: THREE.Texture;
+  private readonly labels = lettering();
 
   constructor(gl: THREE.WebGLRenderer) {
     this.env = cabinReflections(gl);
@@ -231,11 +235,18 @@ export class CockpitMaterials {
       steel: solid(LOOK.steel, 0.42, 1, 0, { roughnessMap: lines, bumpMap: lines, bumpScale: 0.25, envMapIntensity: 1.25 }),
       accent: solid(LOOK.accent, 0.6, 0.1, 1, { ...paint, envMapIntensity: 0.6 }),
       quilt: solid(LOOK.quilt, 0.95, 0, 0, { map: quilt.map, bumpMap: quilt.relief, bumpScale: 5, envMapIntensity: 0.45 }),
-      label: this.lit(new THREE.MeshStandardMaterial({ map: lettering(), roughness: 0.7, metalness: 0, envMap: this.env, envMapIntensity: 0.6, vertexColors: true,
+      label: this.lit(new THREE.MeshStandardMaterial({ map: this.labels.map, roughness: 0.7, metalness: 0, envMap: this.env, envMapIntensity: 0.6, vertexColors: true,
         transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 0),
       cyan: lamp(LOOK.cyanLight, 0.95), amber: lamp(0xffa63a, 1), red: lamp(0xff5a44, 0.95), dim: lamp(0x1b3a40, 1),
     };
     this.glass = this.windowGlass(rough);
+  }
+
+  /** The builder's colour and name plate of the ship that this cabin belongs to. */
+  dress(accent: number, name: string): void {
+    (this.finish.accent as THREE.MeshStandardMaterial).color.set(accent);
+    letter(this.labels.sheet, LABELS.indexOf('HX-4 WAYFARER'), name.toUpperCase());
+    this.labels.map.needsUpdate = true;
   }
 
   /** Lets a finish take the light that comes in from outside, and wear down to bare metal along its edges. */

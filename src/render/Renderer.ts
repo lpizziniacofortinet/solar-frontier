@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Snapshot } from '../core/Simulation';
+import type { AirState, Snapshot } from '../core/Simulation';
 import { freight } from '../sim/Missions';
 import { cargoTonnes } from '../sim/Inventory';
 import { specOf } from '../sim/Spacecraft';
@@ -25,7 +25,9 @@ import { PortView } from './PortView';
 import { MapView } from './MapView';
 import { PlanetBaker } from './PlanetBaker';
 import { OrbitLines } from './OrbitLines';
-import { DustView, ShipView, glowSprite } from './ShipView';
+import { EntryGlow } from './EntryGlow';
+import { DustView } from './DustView';
+import { ShipView, glowSprite } from './ShipView';
 import { SkyView } from './SkyView';
 import { StationView, TrafficView } from './StationView';
 
@@ -68,7 +70,7 @@ export class Renderer {
   /** Sunlight for stations. Planets are lit by their own shaders. */
   private readonly stationSun = new THREE.DirectionalLight(0xfff1de, 3.2);
   private readonly sky: SkyView;
-  private readonly ship = new ShipView();
+  private ship = new ShipView('wayfarer');
   readonly cockpit: Cockpit;
   private readonly sights: SightView;
   private readonly band: InstrumentBand;
@@ -88,6 +90,7 @@ export class Renderer {
   /** A dim light from behind the viewer, so that shaded sides keep their shape. */
   private readonly fill = new THREE.DirectionalLight(0x9fc0dc, 0.95);
   private readonly dust = new DustView();
+  private readonly entry = new EntryGlow();
   private readonly landingDust = new LandingDust();
   /** Light from the sky, for ships and buildings on worlds with air. */
   private readonly skyLight = [new THREE.AmbientLight(0x9fb2c0, 0.35), new THREE.AmbientLight(0x9fb2c0, 0.5)];
@@ -141,15 +144,15 @@ export class Renderer {
     this.sights = new SightView(system);
     this.band = new InstrumentBand(this.cockpit.displays);
     this.retroMount.add(...this.retroGlow);
-    this.outside.add(this.dust.mesh, this.retroMount);
+    this.outside.add(this.dust.mesh, this.retroMount, this.entry.window);
 
     this.shade.receiveShadow = true;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 80 });
+    Object.assign(this.sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 90 });
     this.sun.shadow.normalBias = 0.05;
     this.near.add(this.fill, this.fill.target, this.ship.group, this.cockpit.group, this.sun, this.sun.target, this.planetshine,
-      this.planetshine.target, this.skyLight[1], this.shade);
+      this.planetshine.target, this.skyLight[1], this.shade, this.entry.shell);
   }
 
   /** Create the renderer and draw all planet textures, reporting progress from 0 to 1. */
@@ -185,13 +188,13 @@ export class Renderer {
     this.band.resize(this.width, this.height);
   }
 
-  draw(state: GameState, frame: Snapshot, seconds: number, dt: number, view: ViewOptions): void {
+  draw(state: GameState, air: AirState, frame: Snapshot, seconds: number, dt: number, view: ViewOptions): void {
     const { rig } = this;
     this.watchFrameTime(dt);
     const attitude = new THREE.Quaternion(frame.attitude.x, frame.attitude.y, frame.attitude.z, frame.attitude.w);
     const world = this.system.get(state.ship.refId);
     rig.head.low = isSolid(world.id) && length(state.ship.position) - world.radius < 12 && !state.autopilot;
-    rig.update(attitude, dt);
+    rig.update(attitude, dt, air.shake + 0.5 * Math.min(1, air.glow / 160), seconds);
 
     const p = rig.camera.position;
     this.keepAboveGround(state, frame);
@@ -223,6 +226,7 @@ export class Renderer {
     this.asteroids.group.visible = this.air.daylight < 0.4;
     this.sky.update(eye, sunSeen, this.gl.getPixelRatio(), this.air.daylight, this.air.sunlight);
 
+    this.useShip(state.ship.specId);
     const external = rig.mode === 'external';
     this.ship.group.visible = external;
     this.cockpit.group.visible = !external;
@@ -234,7 +238,7 @@ export class Renderer {
     this.push.lerp(turn.clone().sub(this.lastTurn).divideScalar(Math.max(dt, 1e-3) * 2), 1 - Math.exp(-dt * 12));
     this.lastTurn.copy(turn);
     const cargo = (cargoTonnes(state.cargo) + freight(state.missions.active)) / specOf(state.ship).cargo;
-    if (external) this.ship.update(state.ship.thrust, this.push, cargo, seconds, dt);
+    if (external) this.ship.update(state.ship.thrust, this.push, cargo, !!state.landed || !!state.docking?.site, seconds, dt);
     else this.cockpit.update(state.ship, dt);
     this.brakeGlow(state.ship.thrust, external, seconds, dt);
     this.fill.position.set(-0.4, 0.5, 1).applyQuaternion(rig.camera.quaternion).multiplyScalar(40).add(this.fill.target.position);
@@ -244,6 +248,7 @@ export class Renderer {
     this.dust.mesh.position.copy(rig.camera.position);
     this.dust.update(speed > 0 ? new THREE.Vector3(v.x, v.y, v.z).divideScalar(speed) : new THREE.Vector3(0, 0, 1), speed, state.warp.effective, dt);
 
+    this.entry.update(air.glow, new THREE.Vector3(air.heading.x, air.heading.y, air.heading.z), external, this.ship.plan.reach, rig.camera.position, dt);
     this.blowDust(state, frame, external, dt);
 
     this.cockpit.mapPane.visible = view.map;
@@ -283,6 +288,16 @@ export class Renderer {
     }
     if (external && view.band) this.gl.render(this.sights.scene, this.sights.camera);
     this.gl.render(this.band.scene, this.band.camera);
+  }
+
+  /** Show the ship that the pilot has now. */
+  private useShip(id: string): void {
+    if (this.ship.id === id) return;
+    this.ship.dispose();
+    this.ship = new ShipView(id);
+    this.near.add(this.ship.group);
+    this.rig.fit(this.ship.plan.reach);
+    this.cockpit.dress(id);
   }
 
   /** Draw calls and triangles of the last frame. */
@@ -394,9 +409,9 @@ export class Renderer {
     this.skyLight[1].intensity = external ? 0.5 + glow : 0.7;
     this.fill.intensity = external ? 0.95 : 0.12;
     this.sun.target.position.copy(external ? new THREE.Vector3() : this.cockpit.group.position);
-    this.sun.position.set(toSun.x * 40, toSun.y * 40, toSun.z * 40).add(this.sun.target.position);
+    this.sun.position.set(toSun.x * 45, toSun.y * 45, toSun.z * 45).add(this.sun.target.position);
     // Shadows of the window frames need a finer grid than shadows of the whole ship.
-    const reach = external ? 21 : 2.1, { camera } = this.sun.shadow;
+    const reach = external ? this.ship.plan.reach : 2.1, { camera } = this.sun.shadow;
     if (camera.right !== reach) {
       Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach });
       camera.updateProjectionMatrix();

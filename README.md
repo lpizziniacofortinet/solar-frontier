@@ -91,8 +91,34 @@ reputation, which raises the pay and opens better jobs. Missed deadlines and job
 To **scan**, arrive at a planet, moon or the Sun and press **R**, keeping the nose on it for 12 seconds. Each
 world's data sells once, at any station, from the **Inventory** page (**Y**), where its findings stay.
 
-While docked, the **Ship systems** page (**U**) sells fuel, repairs and two levels each of cargo hold, engines, fuel tank, scanner, impact shield and navigation
-computer. The first computer docks the ship by itself on arrival.
+While docked, the **Ship systems** page (**U**) sells fuel, repairs and two levels each of cargo hold, engines, fuel tank, scanner, impact shield, navigation
+computer and fuel scoop. The first computer docks the ship by itself on arrival.
+
+## Other ships
+
+The right arrow on the **Ship systems** page turns to the **shipyard**. It compares every ship with yours and takes yours in part payment:
+80% of its price, less for a worn hull, and half the price of its parts. Your cargo moves across, if it fits. Not every station sells every ship.
+
+| Ship | Made for | Price | Engines | Hold | |
+| --- | --- | --- | --- | --- | --- |
+| HX-4 Wayfarer | Light freight | 24,000 cr | 0.20 km/s² | 20 t | Where everyone starts |
+| KS-1 Swallow | Courier | 34,000 cr | 0.36 km/s² | 8 t | Fast and nimble, thin hull |
+| HX-7 Pathfinder | Exploring | 72,000 cr | 0.24 km/s² | 16 t | Longest range, best scanner, stands heat |
+| BR-9 Packhorse | Medium freight | 88,000 cr | 0.16 km/s² | 80 t | Turns slowly |
+| PV-3 Sentinel | Patrol | 145,000 cr | 0.32 km/s² | 12 t | Armoured, with four weapon mounts for later |
+| BR-20 Atlas | Heavy freight | 210,000 cr | 0.12 km/s² | 160 t | Turns very slowly |
+
+## Air, heat and free fuel
+
+Air slows the ship and heats its hull, and the faster you go the hotter it gets. While there is heat to speak of, a gauge takes the place of the cargo list on the
+left display. Above 100% (more for some ships, and with an impact shield) the hull burns. Slow down with **S** or **X**, or climb. Cruise and the
+computers keep to safe speeds by themselves.
+
+With a **fuel scoop** you can fill the tank for nothing at Jupiter, Saturn, Uranus, Neptune or the Sun:
+
+1. Point the nose at the edge of the planet and press **J** to cruise. The ship goes down into the thin upper air.
+2. Level out and stay there. The left display shows the fuel coming in, usually in two or three minutes.
+3. Point the nose up and leave. Deeper and faster fills the tank sooner, and heats the hull more.
 
 Press **G** near a planet or larger moon to go into **orbit**. The ship then coasts under gravity alone, and
 the centre display shows its lowest and highest altitude. Thrust changes the orbit. **G** again leaves it.
@@ -116,7 +142,7 @@ Move the mouse to look round the cabin: click the window first, and Esc lets the
 holding the left button and dragging does the same. The wheel looks closer. Every lit key and screen can be pressed,
 with the pointer or with the ring in the middle of the view.
 
-- **Left display**: the ship, with hull, fuel, cargo and engines.
+- **Left display**: the ship, with hull, fuel, cargo and engines, and heat when there is any.
 - **Centre display**: radar (inner half ahead, outer half behind), a chart of the Solar System or of the planet's moons, and
   speed. In low flight the chart gives way to compass, height, climb and position.
 - **Right display**: destination, distance, closing speed, arrival time, autopilot and job.
@@ -131,7 +157,7 @@ with the pointer or with the ring in the middle of the view.
 | Trade | K | Market while docked, best prices anywhere |
 | Missions | I | Job board while docked, jobs under way |
 | Inventory | Y | Cargo and survey findings |
-| Ship systems | U | Condition, fuel, repairs, upgrades |
+| Ship systems | U | Condition, fuel, repairs, parts; right arrow for the shipyard |
 
 With a page open, **1** to **6** change page, the up and down arrows choose, and Enter presses the main button. In Trade, the left and
 right arrows set the tonnes, **B** buys and **N** sells.
@@ -185,15 +211,15 @@ The help page also has three places to put a flight aside, and can write one to 
 
 ```
 src/
-  core/    Engine (main loop), Simulation (rules and commands), GameState, SaveSystem
+  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, GameState, SaveSystem
   sim/     OrbitalMechanics, SolarSystem, CelestialBody, Spacecraft, FlightPhysics,
-           Navigation, TimeControl, Stations, Economy, Inventory, Missions. No Three.js and no DOM in here.
-  data/    Planets and moons, stations, goods, upgrades, survey findings, bright stars, coastlines
+           Navigation, Atmosphere, TimeControl, Stations, Economy, Inventory, Missions. No Three.js and no DOM in here.
+  data/    Planets and moons, stations, goods, ships, upgrades, survey findings, bright stars, coastlines
   cockpit/ Cabin geometry and materials, head camera, displays, and what they show
-  render/  Renderer, planet textures and shaders, sky, ship, cameras, asteroids, sighting marks, 3D map
+  render/  Renderer, planet textures and shaders, sky, ships, cameras, asteroids, sighting marks, 3D map
   audio/   Every sound, made with Web Audio, and what calls for each
   ui/      Title and help page, keyboard, mouse and controller, number formats
-tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, upgrades, orbits, saves, cockpit sight lines, clear berths and pads
+tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, orbits, saves, cockpit sight lines, clear berths and pads
 docs/      Architecture and simulation reference
 ```
 
@@ -206,6 +232,7 @@ console, and `?textures=1024` halves planet detail for slower graphics hardware.
 To change the look of the cockpit, start with `src/cockpit/config.ts`: colours, light, field of view, and the size and
 place of panels and windows are all there.
 
+To add a ship, add its figures to `src/data/ships.ts`, its looks to `src/render/ships/` and its outline to `src/cockpit/plans.ts`.
 To add a station or a tradable good, add it to `src/data/stations.ts` or `src/data/commodities.ts`
 (every station needs a figure for every good). To add a planet or moon, add an entry to `src/data/bodies.ts` and a surface style to
 `src/render/PlanetBaker.ts`. Orbits, map, navigation and autopilot pick it up from there.

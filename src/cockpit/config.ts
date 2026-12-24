@@ -13,6 +13,9 @@ export const LOOK = {
   screens: 1.0,
 };
 
+/** Colour of the trim in each ship; the Wayfarer's is `LOOK.accent`. */
+export const TRIM: Record<string, number> = { swallow: 0x2f7f8a, pathfinder: 0xb8892a, packhorse: 0x9c6a1e, sentinel: 0x8a3a30, atlas: 0x44785a };
+
 /** Colours used on every display. */
 export const INK = {
   back: '#020607', panel: '#07141a', line: '#275660', faint: '#11282f', text: '#e4f3f5', quiet: '#94b6bd',

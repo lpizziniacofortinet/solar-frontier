@@ -14,7 +14,8 @@ import { formatDate, formatDistance, formatDuration, formatHeight, formatPlace, 
 import { INK } from './config';
 import { type Displays, KEY, type Painter, STRIP, textWidth } from './CockpitScreens';
 import { Console, type PageName } from './ConsolePages';
-import { kindOf, schematic, title } from './drawing';
+import { kindOf, title } from './drawing';
+import { schematic } from './plans';
 
 const PHASES = { align: 'Turning to course', burn: 'Accelerating', brake: 'Braking', turn: 'Arriving' };
 const MESSAGE_SECONDS = 6;
@@ -79,8 +80,8 @@ export class CockpitHUD {
     const { state } = this.sim;
     const { ship } = state, spec = specOf(ship);
     title(p, 'SHIP', spec.name);
-    const loaded = spec.cargo - this.sim.cargoFree;
-    schematic(p, 118, 188, ship.thrust, ship.hull, loaded / spec.cargo, 0.94);
+    const loaded = spec.cargo - this.sim.trade.cargoFree;
+    schematic(p, spec.id, 118, 188, ship.thrust, ship.hull, loaded / spec.cargo, 0.94);
     const x = 250, w = 366;
     const gauge = (y: number, name: string, value: string, share: number, color: string) => {
       p.text(x, y, name, { size: 21, color: INK.quiet });
@@ -94,10 +95,22 @@ export class CockpitHUD {
     const engine = ship.fuel <= 0 ? ['TANK EMPTY', INK.red] : state.docked || state.landed ? ['SHUT DOWN', INK.quiet]
       : t > 1.01 ? ['BOOST', INK.amber] : t < -0.01 ? ['BRAKING', INK.amber] : t > 0.01 ? ['THRUST', INK.green] : ['IDLE', INK.cyan];
     gauge(266, 'ENGINES', t ? `${engine[0]} ${Math.round(Math.abs(t) * 100)}%` : engine[0], Math.abs(t), engine[1]);
+    p.line([24, 318, 616, 318]);
+    // Heat takes the place of the cargo list while there is any.
+    const { air } = this.sim, limit = spec.heatLimit * 100;
+    if (ship.heat > 4 || air.scoop) {
+      const share = ship.heat / limit, ink = share > 0.95 ? INK.red : share > 0.7 ? INK.amber : INK.cyan;
+      p.text(24, 338, 'HEAT', { size: 21, color: INK.quiet });
+      p.text(330, 338, `${Math.round(ship.heat)}%${limit > 100 ? ` of ${Math.round(limit)}` : ''}`, { size: 24, align: 'right', color: ink });
+      p.bar(24, 355, 306, 10, Math.min(1, share), ink);
+      const [note, color] = share > 1 ? ['HULL BURNING', INK.red] : air.scoop && ship.fuel < 100 ? [`SCOOPING +${air.scoop.toFixed(1)}%/s`, INK.green]
+        : air.scoop ? ['TANK FULL', INK.green] : share > 0.8 ? ['TOO FAST', INK.amber] : air.density > 0 ? ['IN THE AIR', INK.quiet] : ['COOLING', INK.quiet];
+      p.text(616, 346, note, { size: 20, align: 'right', color, max: 270 });
+      return;
+    }
     const goods = Object.entries(state.cargo).sort((a, b) => b[1].tonnes - a[1].tonnes).map(([id, c]) => `${commodity(id).name} ${c.tonnes}`);
     const booked = freight(state.missions.active);
     if (booked) goods.unshift(`For jobs ${booked}`);
-    p.line([24, 318, 616, 318]);
     p.text(24, 346, goods.length ? goods.join(', ') : 'Hold empty', { size: 21, color: goods.length ? INK.text : INK.quiet, max: 592 });
   }
 
@@ -337,7 +350,7 @@ export class CockpitHUD {
     const nearStation = ref.kind === 'station' && length(ship.position) <= DOCKING_RANGE;
     const landing = state.docking ? !!state.docking.site : !nearStation && sim.canLand;
     const berthed = !!state.docked || !!state.landed || !!state.docking;
-    const world = sim.scannable;
+    const world = sim.surveyor.inRange;
     const page = this.console.open ? this.console.page : null;
     let i = 0;
     const key = (label: string, hint: string, run: () => void, lit = false, offer = false) => {
@@ -360,7 +373,7 @@ export class CockpitHUD {
     key('MISSIONS', 'I', () => on.open('missions'), page === 'missions');
     key('CARGO', 'Y', () => on.open('inventory'), page === 'inventory');
     key('SYSTEMS', 'U', () => on.open('systems'), page === 'systems');
-    key(state.scan ? 'SCANNING' : 'SCAN', 'R', () => sim.toggleScan(), !!state.scan, !state.scan && !!world && !state.autopilot && sim.wantsScan(world));
+    key(state.scan ? 'SCANNING' : 'SCAN', 'R', () => sim.surveyor.toggle(), !!state.scan, !state.scan && !!world && !state.autopilot && sim.surveyor.wants(world));
     key(state.docked ? 'LAUNCH' : state.landed ? 'TAKE OFF' : landing ? 'LAND' : 'DOCK', 'F', () => on.dock(), berthed, (nearStation || !!sim.portInRange) && !berthed && !state.autopilot);
     key('TARGET', 'T', () => on.target());
     key('VIEW', 'V C', () => on.view());

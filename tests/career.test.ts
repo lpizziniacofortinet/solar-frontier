@@ -45,8 +45,8 @@ const take = (kind: MissionKind, from = 'meridian', wanted: (m: Mission) => bool
     sim.state.time = START_TIME + day * DAY;
     sim.eph = sim.system.ephemeris(sim.state.time);
     berthAt(sim, from);
-    if (!sim.offers().some((o) => o.id === m.id)) continue;
-    sim.acceptMission(m.id);
+    if (!sim.jobs.offers().some((o) => o.id === m.id)) continue;
+    sim.jobs.accept(m.id);
     expect(sim.state.missions.active).toHaveLength(1);
     return [sim, m];
   }
@@ -82,14 +82,14 @@ describe('missions', () => {
   it.each(['delivery', 'passengers', 'emergency'] as const)('%s: loads, arrives in time and pays', (kind) => {
     for (const from of ['meridian', 'galileo']) {
       const [sim, m] = take(kind, from);
-      expect(sim.cargoFree).toBe(20 - berth(m));
+      expect(sim.trade.cargoFree).toBe(20 - berth(m));
       expect(sim.state.targetId).toBe(m.to);
       const before = sim.state.credits;
       goTo(sim, m.to);
       expect(sim.state.missions.active).toHaveLength(0);
       expect(sim.state.credits).toBe(before + m.reward);
       expect(sim.state.reputation).toBe(m.honour);
-      expect(sim.cargoFree).toBe(20);
+      expect(sim.trade.cargoFree).toBe(20);
     }
   });
 
@@ -97,8 +97,8 @@ describe('missions', () => {
     const [sim, m] = take('survey');
     const body = m.stops[0];
     fly(sim, body);
-    expect(sim.scannable).toBe(body);
-    sim.toggleScan();
+    expect(sim.surveyor.inRange).toBe(body);
+    sim.surveyor.toggle();
     sim.setWarp(10_000);
     run(sim, 20, () => !sim.state.scan);
     expect(sim.state.surveys[body].value).toBe(SURVEYS[body].value);
@@ -106,8 +106,8 @@ describe('missions', () => {
     const before = sim.state.credits;
     goTo(sim, 'meridian');
     expect(sim.state.credits).toBe(before + m.reward);
-    sim.sellSurveys();
-    sim.sellSurveys();
+    sim.surveyor.sell();
+    sim.surveyor.sell();
     expect(sim.state.credits).toBe(before + m.reward + SURVEYS[body].value);
   });
 
@@ -123,10 +123,10 @@ describe('missions', () => {
   it('goods wanted: handed over by choice', () => {
     const [sim, m] = take('collection');
     const before = sim.state.credits;
-    sim.handOver(m.id);
+    sim.jobs.handOver(m.id);
     expect(sim.state.missions.active).toHaveLength(1);
     load(sim.state.cargo, m.good!, m.tonnes, 100);
-    sim.handOver(m.id);
+    sim.jobs.handOver(m.id);
     expect(sim.state.credits).toBe(before + m.reward);
     expect(sim.state.cargo[m.good!]).toBeUndefined();
   });
@@ -139,30 +139,30 @@ describe('missions', () => {
     run(sim, 60, () => sim.state.missions.active.length === 0);
     expect(sim.state.time - START_TIME).toBeGreaterThan(m.allowance);
     expect(sim.state.reputation).toBe(6);
-    expect(sim.cargoFree).toBe(20);
+    expect(sim.trade.cargoFree).toBe(20);
     expect(sim.state.missions.record[0].success).toBe(false);
   });
 
   it('refuses jobs beyond the hold or the pilot\'s standing', () => {
     const sim = new Simulation();
     berthAt(sim, 'meridian');
-    const m = sim.offers().find((o) => o.standing > 0)!;
-    sim.acceptMission(m.id);
+    const m = sim.jobs.offers().find((o) => o.standing > 0)!;
+    sim.jobs.accept(m.id);
     expect(sim.state.missions.active).toHaveLength(0);
     load(sim.state.cargo, 'food', 20, 1);
-    const d = sim.offers().find((o) => o.kind === 'delivery' && !o.standing)!;
-    expect(sim.refusal(d)).toMatch(/t free/);
+    const d = sim.jobs.offers().find((o) => o.kind === 'delivery' && !o.standing)!;
+    expect(sim.jobs.refusal(d)).toMatch(/t free/);
   });
 });
 
 describe('shipyard', () => {
-  const best = (sim: Simulation) => { for (const u of UPGRADES) for (const _ of u.levels) sim.buyUpgrade(u.kind); };
+  const best = (sim: Simulation) => { for (const u of UPGRADES) for (const _ of u.levels) sim.trade.buyUpgrade(u.kind); };
   it('sells upgrades that change the ship, and never on credit', () => {
     const sim = new Simulation();
-    sim.buyUpgrade('hold');
+    sim.trade.buyUpgrade('hold');
     expect(sim.state.ship.upgrades).toEqual({});
     berthAt(sim, 'meridian');
-    sim.buyUpgrade('hold');
+    sim.trade.buyUpgrade('hold');
     expect(sim.state.ship.upgrades).toEqual({});
     sim.state.credits = 100_000;
     sim.state.ship.fuel = 60;
@@ -229,6 +229,6 @@ it('loads a game saved before there were missions', () => {
   const sim = new Simulation(parse(JSON.stringify(old))!);
   expect(sim.state.credits).toBe(4321);
   berthAt(sim, 'meridian');
-  sim.acceptMission(sim.offers()[0].id);
+  sim.jobs.accept(sim.jobs.offers()[0].id);
   expect(sim.state.missions.active).toHaveLength(1);
 });

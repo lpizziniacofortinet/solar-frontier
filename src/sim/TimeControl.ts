@@ -1,5 +1,6 @@
 import type { GameState } from '../core/GameState';
 import { WARP_LEVELS } from './constants';
+import { skims } from './Atmosphere';
 import { cross, distance, dot, length, normalize, sub } from './math';
 import { courseTo, shipGlobal, shipGlobalVelocity } from './Navigation';
 import { isLow, heldFrame } from './Surface';
@@ -68,6 +69,7 @@ function flightLimit(
     const high = length(ship.position) - world.radius > 8;
     return { max: high ? 10 : 1, reason: 'low flight' };
   }
+  if (skims(world, length(ship.position))) return { max: 10, reason: world.kind === 'star' ? 'close to the Sun' : 'in the air' };
   let max = 10_000;
   let reason = 'under way';
   if (!state.assist && state.ship.refId !== 'sun') { max = 1000; reason = 'free fall'; }

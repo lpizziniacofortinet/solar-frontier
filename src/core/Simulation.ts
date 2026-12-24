@@ -11,14 +11,11 @@ import {
   type Quat, type Vec3, add, addScaled, distance, dot, length, lerp, lookAlong, nlerp, normalize,
   rotate, scale, sub, vec, fromAxisAngle, clampLength, conjugate, cross, multiply,
 } from '../sim/math';
-import { commodity } from '../data/commodities';
-import { SURVEYS } from '../data/surveys';
-import { type UpgradeKind, upgrade } from '../data/upgrades';
 import {
-  type ActiveMission, type Mission, MAX_JOBS, berth, freight, nextStop, offersAt, payFor, rankOf,
-} from '../sim/Missions';
-import { fuelPricePerPercent, listing, quote, recordTrade, REPAIR_COST } from '../sim/Economy';
-import { cargoTonnes, held, load, unload } from '../sim/Inventory';
+  airDensity, coolSpeed, floorOf, heatAfter, isGiant, scoopRate, scoopingRadius, settledHeat, skims, slowed, turbulence,
+} from '../sim/Atmosphere';
+import { berth } from '../sim/Missions';
+import { cargoTonnes } from '../sim/Inventory';
 import { LANDING_SPEED, PORT_RANGE, landingGuidance, standingRadius } from '../sim/Landing';
 import {
   type SurfaceFix, HIGHEST, LEGS, carry, groundGuard, groundRadius, heldFrame, isLow, landingSpot, levelWings, spinOf, surfaceFix,
@@ -26,9 +23,13 @@ import {
 import { isSolid, portSites } from '../sim/Terrain';
 import { DOCKING_RANGE, DOCKING_SPEED, DOCK_DISTANCE, dockingAxis, dockingGuidance } from '../sim/Stations';
 import { courseTo, guide, shipGlobal, shipGlobalVelocity, tripFuel } from '../sim/Navigation';
+import type { CelestialBody } from '../sim/CelestialBody';
 import { type Ephemeris, SolarSystem } from '../sim/SolarSystem';
-import { LIMP, SPACECRAFT, WAYFARER, specOf, noseOf } from '../sim/Spacecraft';
+import { LIMP, SPACECRAFT, specOf, noseOf } from '../sim/Spacecraft';
 import { warpLimit } from '../sim/TimeControl';
+import { JobDesk } from './JobDesk';
+import { SurveyDesk } from './SurveyDesk';
+import { TradeDesk } from './TradeDesk';
 
 /** New games start here, with Mars a comfortable first trip away. */
 export const START_TIME = fromDate(Date.UTC(3201, 5, 1, 9));
@@ -42,6 +43,24 @@ export interface Snapshot {
   attitude: Quat;
 }
 
+/** What the air does to the ship at the moment. Worked out every tick, so it is not saved. */
+export interface AirState {
+  density: number;
+  /** Speed through the air, km/s, and the direction the ship moves in through it. */
+  speed: number;
+  heading: Vec3;
+  /** Heat that friction alone would bring the hull to, percent. */
+  glow: number;
+  /** Fuel gathered, percent of the tank a second. */
+  scoop: number;
+  /** 0 to 1. */
+  shake: number;
+}
+const stillAir = (): AirState => ({ density: 0, speed: 0, heading: vec(), glow: 0, scoop: 0, shake: 0 });
+
+/** Share of the heat that gets through while a computer flies, as it holds the hull at the best angle. */
+const STEADY_HANDS = 0.35;
+
 /**
  * Owns the game state and is the only thing that changes it. The interface calls
  * its command methods; the engine calls tick() at a fixed 60 Hz.
@@ -52,6 +71,10 @@ export class Simulation {
   eph: Ephemeris;
   input: ControlInput = neutralControls();
   mapOpen = false;
+  air: AirState = stillAir();
+  readonly trade = new TradeDesk(this);
+  readonly jobs = new JobDesk(this);
+  readonly surveyor = new SurveyDesk(this);
   /** Controls after the station and the edge of the system have had their say. */
   private applied: ControlInput = neutralControls();
   /** Messages for the interface, which empties the list as it shows them. */
@@ -297,247 +320,6 @@ export class Simulation {
     return !!(this.state.docked || this.state.landed || this.state.docking);
   }
 
-  // --- Station services ---------------------------------------------------
-
-  get cargoFree(): number {
-    return specOf(this.state.ship).cargo - cargoTonnes(this.state.cargo) - freight(this.state.missions.active);
-  }
-
-  /** The most that can be bought here with the money, space and stock there is. */
-  maxBuy(id: string): number {
-    const { state } = this;
-    if (!state.docked) return 0;
-    let n = Math.min(this.cargoFree, listing(state.market, state.docked, id, state.time).stock);
-    while (n > 0 && quote(state.market, state.docked, id, state.time, n, 'buy') > state.credits) n--;
-    return n;
-  }
-
-  maxSell(id: string): number {
-    const { state } = this;
-    if (!state.docked) return 0;
-    return Math.min(held(state.cargo, id), listing(state.market, state.docked, id, state.time).demand);
-  }
-
-  buy(id: string, wanted: number): void {
-    const { state } = this;
-    const tonnes = Math.min(Math.floor(wanted), this.maxBuy(id));
-    if (!state.docked || !(tonnes > 0)) return;
-    const cost = quote(state.market, state.docked, id, state.time, tonnes, 'buy');
-    state.credits -= cost;
-    load(state.cargo, id, tonnes, cost);
-    recordTrade(state.market, state.docked, id, state.time, -tonnes);
-    state.guide.bought = true;
-    this.logTrade(id, tonnes, cost, 0);
-    this.say(`Bought ${tonnes} t of ${commodity(id).name.toLowerCase()} for ${cost.toLocaleString('en-GB')} cr`);
-  }
-
-  sell(id: string, wanted: number): void {
-    const { state } = this;
-    const tonnes = Math.min(Math.floor(wanted), this.maxSell(id));
-    if (!state.docked || !(tonnes > 0)) return;
-    const income = quote(state.market, state.docked, id, state.time, tonnes, 'sell');
-    const profit = Math.round(income - unload(state.cargo, id, tonnes));
-    state.credits += income;
-    state.ledger.profit += profit;
-    recordTrade(state.market, state.docked, id, state.time, tonnes);
-    if (profit > 0) state.guide.sold = true;
-    this.logTrade(id, -tonnes, income, profit);
-    this.say(`Sold ${tonnes} t of ${commodity(id).name.toLowerCase()} for ${income.toLocaleString('en-GB')} cr: ${profit < 0 ? 'loss' : 'profit'} ${Math.abs(profit).toLocaleString('en-GB')} cr`, profit < 0 ? 'warn' : 'good');
-  }
-
-  private logTrade(id: string, tonnes: number, credits: number, profit: number): void {
-    const { state } = this;
-    state.ledger.trades.unshift({ time: state.time, stationId: state.docked!, commodity: id, tonnes, credits, profit });
-    state.ledger.trades.length = Math.min(state.ledger.trades.length, 20);
-  }
-
-  /** Price of filling the tank, and of repairing the hull, in whole credits. */
-  serviceCosts(): { fuel: number; hull: number } {
-    const { state } = this;
-    if (!state.docked) return { fuel: 0, hull: 0 };
-    return {
-      fuel: Math.ceil((100 - state.ship.fuel) * fuelPricePerPercent(state.market, state.docked, state.time)
-        * (specOf(state.ship).deltaV / WAYFARER.deltaV)),
-      hull: Math.ceil((100 - state.ship.hull) * REPAIR_COST),
-    };
-  }
-
-  /** Buy as much of a service as the player can afford. */
-  service(kind: 'fuel' | 'hull'): void {
-    const { state } = this;
-    const full = this.serviceCosts()[kind];
-    if (!state.docked || full <= 0) return;
-    const paid = Math.min(full, state.credits);
-    if (paid <= 0) return this.say('Not enough credits', 'warn');
-    state.ship[kind] += (100 - state.ship[kind]) * (paid / full);
-    state.credits -= paid;
-    this.say(`${kind === 'fuel' ? 'Refuelled' : 'Repaired'} to ${Math.round(state.ship[kind])}% for ${paid.toLocaleString('en-GB')} cr`, 'good');
-  }
-
-  // --- Shipyard -------------------------------------------------------------
-
-  buyUpgrade(kind: UpgradeKind): void {
-    const { state } = this;
-    const { ship } = state;
-    const level = ship.upgrades[kind] ?? 0;
-    const next = upgrade(kind).levels[level];
-    if (!state.docked || !next || state.credits < next.price) return;
-    const before = specOf(ship).deltaV;
-    state.credits -= next.price;
-    ship.upgrades = { ...ship.upgrades, [kind]: level + 1 };
-    // A bigger tank holds the same fuel as before, so it reads less full.
-    ship.fuel *= before / specOf(ship).deltaV;
-    state.guide.upgraded = true;
-    this.say(`${upgrade(kind).name} fitted: ${next.effect}`, 'good');
-  }
-
-  // --- Missions -------------------------------------------------------------
-
-  /** Jobs on the board where the ship is docked. */
-  offers(): Mission[] {
-    const { state } = this;
-    return state.docked ? offersAt(this.system, state.docked, state.time).filter((m) => !state.missions.taken.includes(m.id)) : [];
-  }
-
-  /** Why a job cannot be taken, or null when it can. */
-  refusal(m: Mission): string | null {
-    const { state } = this;
-    if (state.reputation < m.standing) return `For ${rankOf(m.standing).toLowerCase()} pilots only`;
-    if (state.missions.active.length >= MAX_JOBS) return `${MAX_JOBS} jobs at most`;
-    if (berth(m) > this.cargoFree) return `Needs ${berth(m)} t free, you have ${this.cargoFree} t`;
-    return null;
-  }
-
-  acceptMission(id: string): void {
-    const { state } = this;
-    const m = this.offers().find((o) => o.id === id);
-    if (!m || this.refusal(m)) return;
-    state.missions.taken = [...state.missions.taken, id].slice(-80);
-    state.missions.active.push({ ...m, reward: payFor(m, state.reputation), accepted: state.time, deadline: state.time + m.allowance, progress: 0 });
-    state.missions.active.sort((a, b) => a.deadline - b.deadline);
-    state.guide.job = true;
-    if (m.kind !== 'collection') this.setTarget(nextStop(m));
-    this.say('Job accepted', 'good');
-  }
-
-  abandonMission(id: string): void {
-    const m = this.state.missions.active.find((j) => j.id === id);
-    if (m) this.endMission(m, false, 'given up');
-  }
-
-  /** Hand over goods that a station asked for. */
-  handOver(id: string): void {
-    const { state } = this;
-    const m = state.missions.active.find((j) => j.id === id);
-    if (!m || m.kind !== 'collection' || state.docked !== m.to || held(state.cargo, m.good!) < m.tonnes) return;
-    unload(state.cargo, m.good!, m.tonnes);
-    this.endMission(m, true);
-  }
-
-  private endMission(m: ActiveMission, success: boolean, why = 'failed'): void {
-    const { state } = this;
-    const { missions } = state;
-    missions.active = missions.active.filter((j) => j !== m);
-    missions.record = [{ kind: m.kind, from: m.from, to: m.to, reward: success ? m.reward : 0, time: state.time, success }, ...missions.record].slice(0, 20);
-    state.reputation = Math.min(100, Math.max(0, state.reputation + (success ? m.honour : -4)));
-    if (!success) return this.say(`Job for ${this.system.get(m.from).name} ${why}`, 'warn');
-    missions.completed++;
-    state.credits += m.reward;
-    state.guide.jobDone = true;
-    this.say(`Job done for ${this.system.get(m.from).name}: ${m.reward.toLocaleString('en-GB')} cr`, 'good');
-  }
-
-  /** Jobs that end by docking at their destination. */
-  private settleMissions(stationId: string): void {
-    for (const m of [...this.state.missions.active]) {
-      if (m.to === stationId && m.kind !== 'race' && m.kind !== 'collection' && m.progress >= m.stops.length) this.endMission(m, true);
-    }
-  }
-
-  private watchMissions(): void {
-    const { state } = this;
-    for (const m of [...state.missions.active]) {
-      if (state.time > m.deadline) { this.endMission(m, false, 'ran out of time'); continue; }
-      if (m.kind !== 'race' || m.stops[m.progress] !== state.ship.refId) continue;
-      const body = this.system.get(state.ship.refId);
-      if (!body.isNear(length(state.ship.position))) continue;
-      m.progress++;
-      if (m.progress === m.stops.length) this.endMission(m, true);
-      else this.say(`${body.name} passed. Next: ${this.system.get(m.stops[m.progress]).name}`, 'good');
-    }
-  }
-
-  // --- Scanning -------------------------------------------------------------
-
-  /** The body in scanning range, if any. */
-  get scannable(): string | null {
-    const { ship } = this.state;
-    const body = this.system.get(ship.refId);
-    if (!SURVEYS[body.id] || this.berth) return null;
-    return length(ship.position) <= body.standoff * 1.5 * specOf(ship).scanRange ? body.id : null;
-  }
-
-  /** Whether a scan would bring anything new: data to sell, or a job's results. */
-  wantsScan(id: string): boolean {
-    return !this.state.surveys[id] || this.state.missions.active.some((m) => m.kind === 'survey' && m.progress === 0 && m.stops[0] === id);
-  }
-
-  toggleScan(): void {
-    const { state } = this;
-    if (state.scan) { state.scan = null; return this.say('Scan stopped'); }
-    const id = this.scannable;
-    if (!id) return this.say('Nothing in scanning range. Fly to a planet or moon first.', 'warn');
-    const { name } = this.system.get(id);
-    if (!this.wantsScan(id)) return this.say(`${name} is already in your survey log`);
-    if (!this.facing) return this.say(`Point the nose at ${name} to scan it`, 'warn');
-    state.scan = { bodyId: id, progress: 0 };
-    this.say(`Scanning ${name}. Keep the nose on it.`);
-  }
-
-  /** Whether the nose is within 30 degrees of the reference body. */
-  private get facing(): boolean {
-    const { ship } = this.state;
-    return dot(noseOf(ship), normalize(scale(ship.position, -1))) > 0.86;
-  }
-
-  private stepScan(): void {
-    const { state } = this;
-    const { scan } = state;
-    if (!scan) return;
-    const { name } = this.system.get(scan.bodyId);
-    if (this.scannable !== scan.bodyId || !this.facing) {
-      state.scan = null;
-      return this.say(`Scan of ${name} lost: ${this.scannable === scan.bodyId ? 'the nose turned away' : 'out of range'}`, 'warn');
-    }
-    scan.progress += TICK / specOf(state.ship).scanTime;
-    if (scan.progress < 1) return;
-    state.scan = null;
-    state.guide.scanned = true;
-    const isNew = !state.surveys[scan.bodyId];
-    if (isNew) state.surveys[scan.bodyId] = { time: state.time, value: Math.round(SURVEYS[scan.bodyId].value * specOf(state.ship).scanValue), sold: false };
-    this.say(`${name} scanned. ${isNew ? SURVEYS[scan.bodyId].finding : ''}`.trim(), 'good');
-    for (const m of state.missions.active) {
-      if (m.kind === 'survey' && m.stops[m.progress] === scan.bodyId) {
-        m.progress++;
-        this.say(`Survey complete. Take the results to ${this.system.get(m.to).name}.`, 'good');
-      }
-    }
-  }
-
-  /** Credits that unsold survey data would bring. */
-  get surveyValue(): number {
-    return Object.values(this.state.surveys).reduce((sum, s) => sum + (s.sold ? 0 : s.value), 0);
-  }
-
-  sellSurveys(): void {
-    const { state } = this;
-    const value = this.surveyValue;
-    if (!state.docked || !value) return;
-    for (const s of Object.values(state.surveys)) s.sold = true;
-    state.credits += value;
-    this.say(`Survey data sold for ${value.toLocaleString('en-GB')} cr`, 'good');
-  }
-
   // --- Orbit ----------------------------------------------------------------
 
   /** Enter a circular orbit round the body here, or leave one by stopping. */
@@ -565,7 +347,7 @@ export class Simulation {
     this.say(text);
   }
 
-  private say(text: string, level: GameEvent['level'] = 'info'): void {
+  say(text: string, level: GameEvent['level'] = 'info'): void {
     this.events.push({ text, level });
   }
 
@@ -616,20 +398,21 @@ export class Simulation {
     state.ship.thrust = peak;
     if (heading) turnTowards(state.ship, heading, TICK);
     this.noteVisits();
-    this.stepScan();
-    this.watchMissions();
+    this.surveyor.step();
+    this.jobs.watch();
     this.holdInside();
   }
 
   /** Held by a station, the ground, or the computer that goes to or from one. */
-  private get berth(): boolean { return !!(this.state.docked || this.state.landed || this.state.docking); }
+  get berth(): boolean { return !!(this.state.docked || this.state.landed || this.state.docking); }
 
   /** Near a solid world the computer keeps the horizon level, unless the pilot is rolling. */
   private level(input: ControlInput): void {
     const { state } = this;
     if (state.landed || !state.assist || input.roll !== 0 || (state.docking && !state.docking.site)) return;
     const { ship } = state;
-    if (isLow(this.system.get(ship.refId), length(ship.position))) levelWings(ship, normalize(ship.position), TICK);
+    const body = this.system.get(ship.refId), r = length(ship.position);
+    if (isLow(body, r) || skims(body, r)) levelWings(ship, normalize(ship.position), TICK);
   }
 
   private isParked(): boolean {
@@ -699,6 +482,7 @@ export class Simulation {
       if (state.assist && isSolid(world.id)) {
         dv = add(dv, groundGuard(ship, add(relative, dv), world, system.orientation(world, this.eph), spec.acceleration, dt));
       }
+      else if (state.assist && skims(world, length(ship.position))) dv = add(dv, this.stayUp(world, add(relative, dv), dt));
       boost = this.applied.boost && this.applied.thrust !== 0;
       if (state.stopping && length(relative) <= length(dv) + 1e-9) state.stopping = false;
     }
@@ -709,10 +493,12 @@ export class Simulation {
     if (!state.assist && !state.autopilot && !state.stopping && !this.berth) {
       ship.velocity = addScaled(ship.velocity, gravityAt(ship.position, system.get(ship.refId).mu), dt);
     }
-    if (state.assist && !state.landed && !state.docked && held.spin.x + held.spin.y + held.spin.z !== 0) {
+    this.meetAir(world, dt);
+    const skimming = skims(world, length(ship.position));
+    if (state.assist && !state.landed && !state.docked && (skimming || held.spin.x + held.spin.y + held.spin.z !== 0)) {
       // Turn with the ground, and with the curve of the horizon when flying along it.
       const r = length(ship.position), up = scale(ship.position, 1 / r);
-      const along = scale(cross(up, sub(ship.velocity, held.velocity)), isLow(world, r) && !state.autopilot ? 1 / r : 0);
+      const along = scale(cross(up, sub(ship.velocity, held.velocity)), (skimming || isLow(world, r)) && !state.autopilot ? 1 / r : 0);
       carry(ship, scale(add(held.spin, along), dt));
     }
     if (hovering && length(held.spin) > 0) {
@@ -736,6 +522,53 @@ export class Simulation {
     return { heading, thrust: level > 0.03 ? level * sign : 0 };
   }
 
+  /** Drag, heat and the fuel scoop. */
+  private meetAir(world: CelestialBody, dt: number): void {
+    const { state } = this;
+    const { ship } = state, spec = specOf(ship);
+    const r = length(ship.position), limit = spec.heatLimit * 100;
+    if (state.docked || state.landed) {
+      this.air = stillAir();
+      ship.heat = heatAfter(ship.heat, 0, dt);
+      return;
+    }
+    const density = airDensity(world, r);
+    // The air of a giant is taken to hang still, as flight assist does there.
+    const wind = density > 0 && isSolid(world.id) ? cross(spinOf(world), ship.position) : vec();
+    const through = sub(ship.velocity, wind), speed = length(through);
+    if (density > 0 && speed > 0) ship.velocity = add(wind, scale(through, slowed(speed, density, dt) / speed));
+
+    const settled = settledHeat(world, r, density, speed) * (state.autopilot || state.docking ? STEADY_HANDS : 1);
+    const before = ship.heat;
+    ship.heat = heatAfter(before, settled, dt);
+    if (before < limit * 0.8 && ship.heat >= limit * 0.8) this.say('The hull is getting hot: slow down or climb', 'warn');
+
+    const scoop = spec.scoop && !state.docking ? scoopRate(world, r, density, speed) * spec.scoop : 0;
+    if (scoop && !this.air.scoop && ship.fuel < 99) this.say('Fuel scoop at work', 'good');
+    if (scoop && ship.fuel < 100 && ship.fuel + scoop * dt >= 100) this.say('Tank full', 'good');
+    ship.fuel = Math.min(100, ship.fuel + scoop * dt);
+    if (scoop) state.guide.scooped = true;
+
+    const height = isSolid(world.id) ? r - world.radius : 0;
+    this.air = {
+      density, speed, heading: speed > 0 ? scale(through, 1 / speed) : vec(), glow: world.kind === 'star' ? 0 : settled,
+      scoop, shake: turbulence(world, height, density, speed),
+    };
+    if (ship.heat <= limit) return;
+    ship.hull = Math.max(0, ship.hull - ((ship.heat - limit) * 0.06 * dt) / spec.armour);
+    if (ship.hull <= 0) this.loseShip(world, 'burned up');
+  }
+
+  /** Over gas there is no ground to stop at, so assist will not sink past the height where a scoop works. */
+  private stayUp(world: CelestialBody, relative: Vec3, dt: number): Vec3 {
+    const { ship } = this.state, { acceleration } = specOf(ship);
+    const r = length(ship.position), up = scale(ship.position, 1 / r), clear = r - scoopingRadius(world);
+    const least = clear > 0 ? -Math.sqrt(0.9 * acceleration * clear) : Math.min(1, -clear * 0.2);
+    const short = least - dot(relative, up);
+    // Pushing down on purpose goes deeper.
+    return short <= 0 || this.applied.thrust > 0 ? vec() : scale(up, Math.min(short, acceleration * 3 * dt));
+  }
+
   private finishDocking(): void {
     const { state, system } = this;
     const { stationId, phase, thenAutopilot, site } = state.docking!;
@@ -754,7 +587,7 @@ export class Simulation {
     state.warp.requested = 1;
     state.guide.docked = true;
     this.say(`Docked at ${station.name}`, 'good');
-    this.settleMissions(stationId);
+    this.jobs.settle(stationId);
   }
 
   /** Come to rest on the ground: at a port, or in open country. */
@@ -775,7 +608,7 @@ export class Simulation {
     if (portId) {
       state.guide.docked = true;
       this.say(`Landed at ${system.get(portId).name}`, 'good');
-      return this.settleMissions(portId);
+      return this.jobs.settle(portId);
     }
     this.say(`Landed on ${called(body)}. Press F to take off.`, 'good');
   }
@@ -800,13 +633,19 @@ export class Simulation {
     const fix = this.surface;
     // Low over the ground, cruise follows the land at a speed that suits the height.
     if (fix) return Math.min(12, 0.3 + fix.height * 0.25);
+    const here = system.get(state.ship.refId), r = length(state.ship.position), scoops = specOf(state.ship).scoop > 0;
+    if (skims(here, r)) {
+      if (here.kind === 'star') return scoops ? 20 : 0;
+      return Math.min(12, coolSpeed(airDensity(here, r), 60 * specOf(state.ship).heatLimit));
+    }
     let speed = Infinity;
     for (const body of system.bodies) {
       if (body.kind === 'port') continue;
       const to = sub(eph.position[body.id], position);
       const along = dot(to, nose);
       if (along <= 0) continue;
-      const keepOut = body.surfaceRadius * 2.2;
+      // With a scoop, cruise goes down into the gas of a giant or the Sun.
+      const keepOut = scoops && (body.kind === 'star' || isGiant(body)) ? scoopingRadius(body) : body.surfaceRadius * 2.2;
       const miss = length(addScaled(to, nose, -along));
       if (miss > keepOut) continue;
       const gap = Math.max(0, along - Math.sqrt(keepOut ** 2 - miss ** 2));
@@ -859,9 +698,9 @@ export class Simulation {
     const body = system.get(ship.refId);
     const r = length(ship.position);
     const solid = isSolid(body.id);
-    if (r >= (solid ? body.radius + HIGHEST + LEGS : body.surfaceRadius)) return;
+    if (r >= (solid ? body.radius + HIGHEST + LEGS : floorOf(body))) return;
     const normal = scale(ship.position, 1 / (r || 1));
-    const floor = solid ? groundRadius(body, normal, system.orientation(body, this.eph)) + LEGS : body.surfaceRadius;
+    const floor = solid ? groundRadius(body, normal, system.orientation(body, this.eph)) + LEGS : floorOf(body);
     if (r >= floor) return;
     const ground = solid ? cross(spinOf(body), ship.position) : vec();
     const relative = sub(ship.velocity, ground);
@@ -875,19 +714,27 @@ export class Simulation {
     state.cruise = false;
     ship.hull = Math.max(0, ship.hull - impact * impactDamage);
     if (ship.hull > 0) return this.say(`Impact with ${body.name}: hull ${Math.round(ship.hull)}%`, 'warn');
+    this.loseShip(body, 'lost');
+  }
+
+  private loseShip(body: CelestialBody, how: string): void {
+    const { state } = this;
+    const { ship } = state;
     ship.hull = 100;
     ship.fuel = 100;
+    ship.heat = 0;
     const lost = cargoTonnes(state.cargo);
     state.cargo = {};
     // Freight and passengers do not survive the loss of the ship, but other jobs go on.
-    for (const m of state.missions.active.filter((j) => berth(j) > 0)) this.endMission(m, false);
-    state.scan = null;
+    for (const m of state.missions.active.filter((j) => berth(j) > 0)) this.jobs.end(m, false);
+    state.scan = state.autopilot = null;
+    state.cruise = false;
     state.circling = false;
     state.warp.requested = 1;
     state.stopping = false;
     this.placeNear(state, body.id);
     this.previous = this.capture();
-    this.say(`Ship lost at ${body.name}. A rescue crew has rebuilt it${lost ? ', but the cargo is gone' : ''}.`, 'warn');
+    this.say(`Ship ${how} at ${body.name}. A rescue crew has rebuilt it${lost ? ', but the cargo is gone' : ''}.`, 'warn');
   }
 
   private noteVisits(): void {

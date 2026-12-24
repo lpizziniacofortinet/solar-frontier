@@ -68,13 +68,14 @@ export class SkyView {
     this.zodiac.renderOrder = -8;
     this.zodiac.frustumCulled = false;
 
-    this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
-      uniforms: { uTint: this.tint },
+    this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 160, 96), new THREE.ShaderMaterial({
+      uniforms: { uTint: this.tint, uClose: this.close },
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
-        varying float vFacing;
+        varying float vFacing; varying vec3 vAt;
         void main() {
+          vAt = position;
           vec4 world = modelMatrix * vec4(position, 1.0);
           vFacing = dot(normalize(mat3(modelMatrix) * normal), normalize(-world.xyz));
           gl_Position = projectionMatrix * viewMatrix * world;
@@ -83,11 +84,20 @@ export class SkyView {
       fragmentShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_fragment>
-        varying float vFacing; uniform vec3 uTint;
+        varying float vFacing; varying vec3 vAt; uniform vec3 uTint; uniform float uClose;
+        ${NOISE}
         void main() {
           #include <logdepthbuf_fragment>
           float limb = pow(max(vFacing, 0.0), 0.45);
           gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.97, 0.9), limb) * mix(uTint, vec3(1.0), 0.15) * 9.0, 1.0);
+          if (uClose > 0.0) {
+            // From close by the eye is shielded, and sees the grain of the surface and dark spots.
+            vec3 p = normalize(vAt);
+            float bend = fbm(p * 14.0, 4), grain = fbm(p * 90.0 + bend * 6.0, 5), broad = fbm(p * 22.0 + 7.0, 4);
+            float spot = smoothstep(0.66, 0.76, fbm(p * 9.0 + 31.0, 5));
+            vec3 near = mix(vec3(1.0, 0.24, 0.04), vec3(1.0, 0.62, 0.26), limb) * (0.3 + 0.75 * smoothstep(0.3, 0.75, grain)) * (0.5 + 0.8 * broad) * (1.0 - 0.8 * spot);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, near, uClose);
+          }
           #include <colorspace_fragment>
         }`,
     }));
@@ -95,24 +105,32 @@ export class SkyView {
 
     // A billboard that faces the camera; its size follows the Sun's apparent size.
     this.glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uTint: this.tint },
+      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uClose: { value: 0 }, uTint: this.tint },
       vertexShader: /* glsl */ `
-        varying vec2 vP; uniform vec3 uCentre; uniform float uSize;
+        varying vec2 vP; varying vec3 vLook; uniform vec3 uCentre; uniform float uSize, uClose;
         void main() {
           vP = position.xy;
+          if (uClose > 0.0) {
+            // The Sun fills much of the sky, so the whole view is covered and the angle is worked out for each point.
+            gl_Position = vec4(position.xy, 1.0, 1.0);
+            vLook = vec3(position.x / projectionMatrix[0][0], position.y / projectionMatrix[1][1], -1.0);
+            return;
+          }
           vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * uCentre + vec3(position.xy * uSize, 0.0), 1.0);
           gl_Position = p.xyww;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vP; uniform float uDisc, uSeen; uniform vec3 uTint;
+        varying vec2 vP; varying vec3 vLook; uniform float uDisc, uSeen, uClose, uSize; uniform vec3 uTint, uCentre;
         void main() {
           float r = length(vP);
+          if (uClose > 0.0) r = acos(clamp(dot(normalize(vLook), normalize(mat3(viewMatrix) * uCentre)), -1.0, 1.0)) / uSize;
           float edge = smoothstep(1.0, 0.3, r);
           float x = max(r / uDisc, 1.0);
-          float corona = 0.95 / (x * x) + 0.11 / x;
+          // From close by it is not a glare in the lens but fire along the limb.
+          float corona = mix(0.95 / (x * x) + 0.11 / x, 0.9 * exp(-(x - 1.0) * 30.0) + 0.3 * exp(-(x - 1.0) * 5.0) + 0.012 / x, uClose) * (r < uDisc ? 1.0 - 0.95 * uClose : 1.0);
           float a = atan(vP.y, vP.x);
           float rays = pow(abs(sin(a * 3.0 + 0.4)), 40.0) * 0.16 / x;
-          gl_FragColor = vec4(uTint * vec3(1.0, 0.80, 0.55) * (corona + rays) * edge * uSeen, 1.0);
+          gl_FragColor = vec4(uTint * vec3(1.0, 0.80, 0.55) * (corona + rays * (1.0 - uClose)) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), uClose) * edge * uSeen, 1.0);
           #include <colorspace_fragment>
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,
@@ -122,11 +140,13 @@ export class SkyView {
     this.group.add(band, points, this.zodiac, this.sunDisc, this.glow);
   }
 
+  /** 1 for a ship that skims the Sun, 0 for one at a planet. */
+  private readonly close = { value: 0 };
   private readonly tint = { value: new THREE.Color(1, 1, 1) };
 
   /** `sunSeen` is the fraction of the Sun's disc that no body covers. `daylight`, 0 to 1, drowns the stars, and `sunlight` is what the air leaves of the Sun's colour. */
   update(camera: Vec3, sunSeen: number, pixelRatio: number, daylight: number, sunlight: THREE.Color): void {
-    this.stars.uniforms.uDim.value = 1 - daylight;
+    this.stars.uniforms.uDim.value = (1 - daylight) * (1 - 0.6 * Math.min(1, Math.max(0, this.sunRadius / length(camera) - 0.2) * 3));
     this.tint.value.copy(sunlight);
     const d = length(camera);
     this.sunDisc.position.set(-camera.x, -camera.y, -camera.z);
@@ -134,13 +154,15 @@ export class SkyView {
     // The Sun is always a disc, never just another star, even from Neptune.
     const angular = Math.hypot(this.sunRadius / d, 0.006);
     this.sunDisc.scale.setScalar(angular * d);
-    const size = Math.max(0.42, angular * 9);
+    const close = Math.min(1, Math.max(0, (angular - 0.2) / 0.35)), across = Math.asin(Math.min(1, angular));
+    const size = Math.max(0.42, across * 9);
     this.zodiac.material.uniforms.uSun.value.set(dir.x, dir.y, dir.z);
-    this.zodiac.material.uniforms.uStrength.value = (0.5 + 0.5 * Math.min(1, 1.5e6 / d)) * (1 - daylight);
+    this.zodiac.material.uniforms.uStrength.value = (0.5 + 0.5 * Math.min(1, 1.5e6 / d)) * (1 - daylight) * (1 - close);
     const u = this.glow.material.uniforms;
     u.uCentre.value.set(dir.x, dir.y, dir.z);
     u.uSize.value = size;
-    u.uDisc.value = angular / size;
+    u.uDisc.value = across / size;
+    u.uClose.value = this.close.value = close;
     u.uSeen.value = sunSeen;
     this.stars.uniforms.uScale.value = pixelRatio;
   }

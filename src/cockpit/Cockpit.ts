@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { type ShipState, specOf } from '../sim/Spacecraft';
-import { LOOK } from './config';
+import { SPACECRAFT, type ShipState, specOf } from '../sim/Spacecraft';
+import { LOOK, TRIM } from './config';
 import type { CabinLight, SunPatch } from './CabinLight';
 import { buildCockpit } from './CockpitGeometry';
 import { type CabinUniforms, CockpitMaterials } from './CockpitMaterials';
@@ -41,8 +41,13 @@ export class Cockpit {
   /** The lower console shows the 3D map behind its glass while the map page is open. */
   readonly mapPane: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
+  private readonly materials: CockpitMaterials;
+
+  /** Trim and name plate for another ship. The cabin itself is the same in all of them. */
+  dress(shipId: string): void { this.materials.dress(TRIM[shipId] ?? LOOK.accent, SPACECRAFT[shipId].name); }
+
   constructor(gl: THREE.WebGLRenderer) {
-    const materials = new CockpitMaterials(gl);
+    const materials = this.materials = new CockpitMaterials(gl);
     const parts = buildCockpit(materials);
     this.group.add(...parts.solid, parts.glass, parts.throttle, parts.stick, parts.needles.fuel, parts.needles.thrust, this.screenLight, this.lampLight);
     this.needles = parts.needles;

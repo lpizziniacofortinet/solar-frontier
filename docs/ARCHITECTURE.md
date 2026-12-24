@@ -6,7 +6,7 @@
   DOM. The tests run it directly in Node.
 - **One state object.** `GameState` is plain data and holds a whole game. `Simulation` is the
   only code that changes it, through command methods (`setTarget`, `toggleAutopilot`, `stop`)
-  and `tick()`. The interface reads state and calls commands.
+  and `tick()`. Three desks hold the rules that are not about flying: `sim.trade` (market, services, shipyard), `sim.jobs` and `sim.surveyor`. The interface reads state and calls commands.
 - **Fixed ticks, smooth frames.** Physics runs at exactly 60 ticks a second. Each drawn frame
   blends the last two ticks, so motion is smooth on any display.
 
@@ -19,7 +19,9 @@ The brief's module names, and where each one lives:
 | Engine | `core/Engine.ts` |
 | Renderer | `render/Renderer.ts`, with `BodyView`, `PlanetBaker`, `SkyView`, `OrbitLines`, `ShipView`, `CameraRig`, `MapView`; `grain`, `plating` and `RockView` for surfaces |
 | SolarSystem, CelestialBody, OrbitalMechanics | `sim/` |
-| Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts` |
+| Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts`, air and heat in `sim/Atmosphere.ts` |
+| TradeDesk, JobDesk, SurveyDesk | `core/`, each a part of `Simulation` |
+| Ships | figures in `data/ships.ts`, looks in `render/ships/`, outlines for the displays in `cockpit/plans.ts` |
 | CabinLight, CockpitGeometry, CockpitMaterials, CockpitScreens, CockpitHUD, CockpitCamera | `cockpit/`, put together in `Cockpit.ts` |
 | Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
 | Marks on the windshield, instruments in the outside view | `render/SightView.ts`, `render/InstrumentBand.ts` |
@@ -58,7 +60,7 @@ Engine.advance
 | Draw calls | under 110 a frame in space, about 125 at a port |
 | Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
 | Texture memory | under 200 MB with the glow on at 1920×1080 |
-| Download | under 370 kB compressed, with no image files |
+| Download | under 400 kB compressed, with no image files |
 
 How the design serves them:
 
@@ -112,7 +114,7 @@ How the design serves them:
   Ephemeris, reference frames, autopilot, map and navigation list all work on it unchanged.
 - **Docking** is a state (`GameState.docking`) that the docking computer flies: to the gate, then
   in, or out again on launch. `GameState.docked` holds the ship at its berth.
-- **All money moves through `Simulation`**: `buy`, `sell` and `service` check stock, demand, space and
+- **All money moves through the desks**: `buy`, `sell`, `service`, `buyUpgrade` and `buyShip` check stock, demand, space and
   credits themselves, so the interface cannot make an invalid trade.
 
 ## Missions, upgrades and scanning
@@ -123,8 +125,20 @@ How the design serves them:
 - **A job under way** is an `ActiveMission` in `GameState.missions`. `Simulation` moves it on when the ship docks,
   scans or passes a world, and ends it at its deadline. Freight and passengers use the same hold as goods.
 - **Upgrades** are levels in `ShipState.upgrades`. `specOf(ship)` returns the ship's figures with them applied, and
-  is the only way the rest of the code reads those figures. To add one, add it to `data/upgrades.ts`.
+  is the only way the rest of the code reads those figures. Each level works out new figures from the ship as built, so it suits every ship. To add one, add it to `data/upgrades.ts`.
 - **Scans** run on real time with the nose held on the body. `data/surveys.ts` holds the findings and their value.
+
+## Ships
+
+- **A ship is one entry in `data/ships.ts`**, a `SpacecraftSpec`. Nothing else in the rules knows which ship it is.
+- **Its looks are a `Blueprint`** in `render/ships/`: places of engines, containers, lamps, jets and legs, and a function that builds the hull from
+  a few shapes. `ShipView` adds flames, cargo and lights, and is made again when the pilot changes ship.
+- The cabin is the same in every ship, with another colour of trim and another name plate (`Cockpit.dress`).
+
+## Air
+
+- `Simulation.air` says what the air does to the ship at the moment: density, speed through it, heat, fuel gathered. It is worked out every tick and not saved.
+- `render/EntryGlow.ts` draws the glow from it, `CameraRig` the shaking, and `audio/Sound.ts` the wind.
 
 ## Ground
 
@@ -140,7 +154,7 @@ How the design serves them:
 
 ## What could come next
 
-Other ships to buy (each is one more `SpacecraftSpec`), and combat.
+The list is in [ROADMAP.md](ROADMAP.md).
 
 When `GameState` changes shape, raise `SAVE_VERSION` and convert old saves in `parse()`. New
 fields with defaults need nothing: `parse()` fills them in.

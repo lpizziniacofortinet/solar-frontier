@@ -1,6 +1,6 @@
 import type { Simulation } from '../core/Simulation';
-import { airDensity } from '../sim/Atmosphere';
-import { length, normalize, dot } from '../sim/math';
+import { specOf } from '../sim/Spacecraft';
+import { normalize, dot } from '../sim/math';
 
 /** Everything about a moment in the game that can be heard. Plain numbers, so that it can be tested without sound. */
 export interface Scene {
@@ -22,24 +22,27 @@ export interface Scene {
   hull: number;
   /** Seconds until the ship meets the ground at this rate of descent; Infinity when it is safe. */
   impact: number;
+  /** Heat of the hull as a share of what it stands. */
+  heat: number;
+  scooping: boolean;
 }
 
-export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty';
+export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty' | 'scoop' | 'full';
 /** Something that struck the ship, and how hard, from 0 to 1. */
 export interface Hit { hit: number }
 
 export function sceneOf(sim: Simulation): Scene {
   const { state } = sim, { ship } = state;
-  const body = sim.system.get(ship.refId), r = length(ship.position), w = ship.angularVelocity;
-  const speed = length(sim.drift), { surface } = sim, held = !!(state.docked || state.landed);
+  const w = ship.angularVelocity, { surface } = sim, held = !!(state.docked || state.landed);
   const falling = surface && !held && !state.docking ? -dot(sim.drift, normalize(ship.position)) : 0;
   return {
     engine: held ? 0 : Math.max(0, ship.thrust), retro: held ? 0 : Math.max(0, -ship.thrust), turn: [w.x, w.y, w.z],
-    wind: held ? 0 : Math.min(1, Math.sqrt(airDensity(body, r)) * Math.min(1, speed / 1.6)),
+    wind: held ? 0 : Math.min(1, Math.sqrt(sim.air.density) * Math.min(1, sim.air.speed / 1.6)),
     scan: state.scan?.progress ?? null, approach: !!state.docking && state.docking.phase !== 'launch',
     berth: state.docked ?? (state.landed ? 'ground' : null), autopilot: !!state.autopilot, target: state.targetId,
     surveys: Object.keys(state.surveys).length, fuel: ship.fuel, hull: ship.hull,
     impact: surface && falling > 0.05 ? surface.height / falling : Infinity,
+    heat: ship.heat / (100 * specOf(ship).heatLimit), scooping: sim.air.scoop > 0,
   };
 }
 
@@ -52,8 +55,11 @@ export function cuesBetween(a: Scene, b: Scene, atStation: boolean): (Cue | Hit)
   if (a.scan !== null && b.scan === null && (b.surveys > a.surveys || a.scan > 0.97)) out.push('scanned');
   if (b.berth && !a.berth) out.push(atStation ? 'clamp' : 'touchdown');
   if (a.berth && !b.berth) out.push('release');
-  if (b.hull < a.hull) out.push({ hit: Math.min(1, 0.25 + (a.hull - b.hull) / 40) });
+  // A hull that burns loses a little at a time; that is not a knock.
+  if (a.hull - b.hull > 0.5) out.push({ hit: Math.min(1, 0.25 + (a.hull - b.hull) / 40) });
   if (a.fuel >= 15 && b.fuel < 15) out.push('lowFuel');
   if (a.fuel > 0 && b.fuel <= 0) out.push('empty');
+  if (b.scooping && !a.scooping && a.fuel < 99) out.push('scoop');
+  if (b.scooping && a.fuel < 100 && b.fuel >= 100) out.push('full');
   return out;
 }

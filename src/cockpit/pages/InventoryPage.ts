@@ -28,7 +28,7 @@ export class InventoryPage implements Page {
     const { sim } = this;
     const { state, system } = sim;
     const { x, y } = AREA, w = 640;
-    const spec = specOf(state.ship), used = spec.cargo - sim.cargoFree;
+    const spec = specOf(state.ship), used = spec.cargo - sim.trade.cargoFree;
     p.text(x, y + 14, 'Hold', { size: 22, color: INK.cyan });
     p.text(x + w, y + 14, `${used} of ${spec.cargo} t used`, { size: 16, align: 'right' });
     p.bar(x, y + 32, w, 12, used / spec.cargo, INK.cyan);
@@ -67,7 +67,7 @@ export class InventoryPage implements Page {
       p.circle(bx + 20, by + h / 2, 5, s ? system.get(id).def.color : INK.line, s ? 0 : 1.5);
     });
     const top = y + 40 + half * h + 14, survey = SURVEYS[this.world], body = system.get(this.world);
-    const bottom = AREA.y + AREA.h - (state.docked && sim.surveyValue ? 56 : 0);
+    const bottom = AREA.y + AREA.h - (state.docked && sim.surveyor.worth ? 56 : 0);
     p.rect(x2, top, w2, bottom - top, INK.panel);
     p.box(x2, top, w2, bottom - top);
     p.text(x2 + 18, top + 26, body.name, { size: 20, color: INK.cyan });
@@ -78,6 +78,6 @@ export class InventoryPage implements Page {
       });
       p.wrap(x2 + 18, top + 64 + survey.readings.length * 26, w2 - 36, survey.finding, { size: 15, lines: 5 });
     } else p.wrap(x2 + 18, top + 60, w2 - 36, `Not scanned yet. Fly to ${body.name} and press R. Stations pay for the data, once for each world.`, { size: 15, color: INK.quiet });
-    if (state.docked && sim.surveyValue) p.button('data', x2, bottom + 12, w2, 44, `Sell survey data for ${credits(sim.surveyValue)}`, { run: () => sim.sellSurveys(), tone: 'sell' });
+    if (state.docked && sim.surveyor.worth) p.button('data', x2, bottom + 12, w2, 44, `Sell survey data for ${credits(sim.surveyor.worth)}`, { run: () => sim.surveyor.sell(), tone: 'sell' });
   }
 }

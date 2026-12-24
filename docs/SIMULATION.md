@@ -120,6 +120,19 @@ returned to a parking position nearby without its cargo.
 off. From then on only gravity acts. The Ship screen works out the lowest and highest points from the ship's
 energy and angular momentum.
 
+## Air, heat and scooping
+
+Everything is in `sim/Atmosphere.ts`. Air density is 1 at the ground on Earth and falls by a factor of e every 0.6% of a world's radius, the
+same as the air that is drawn. Drag is `0.0125 × density × speed²` km/s², which holds a Wayfarer at full thrust to 4 km/s at the ground.
+
+The hull moves towards a settled heat of `1.25 × √density × speed³` percent with a time constant of about four seconds. Computers hold the hull at the
+best angle and take 35% of that. Near the Sun there is no friction to speak of, and heat is `95 × (1.2 × radius ÷ distance)⁴` percent. Above
+the ship's limit the hull loses 6% a second for every 100 points too many, divided by its armour.
+
+A scoop gathers `0.8 × density × speed` percent of the tank a second, 1.6 at most, and twice that at the second level. It works in the air of the giants and up to
+1.8 radii from the Sun's centre. The giants have no ground, and a ship breaks up against the dense gas 0.2% above the drawn edge. Flight assist
+will not sink below the height where a scoop works well, 0.6% of the radius up, unless the pilot pushes.
+
 ## Ground and landing
 
 Hills are up to about 1 km high, which suits worlds at 1:10. Earth's land follows its real coastlines; hills and

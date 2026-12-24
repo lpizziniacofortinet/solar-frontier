@@ -150,7 +150,7 @@ export class Engine {
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
     renderer.effects = this.settings.effects;
-    renderer.draw(sim.state, snapshot, seconds, dt, {
+    renderer.draw(sim.state, sim.air, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],
       band: this.panel === 'none', aiming: locked && rig.mode === 'cockpit', over: !!this.over,
@@ -276,7 +276,7 @@ export class Engine {
         return this.look(view);
       }
       case 'KeyF': return this.dockKey();
-      case 'KeyR': return sim.toggleScan();
+      case 'KeyR': return sim.surveyor.toggle();
       case 'KeyG': return sim.toggleOrbit();
       case 'KeyP': return sim.toggleAutopilot();
       case 'KeyJ': return sim.toggleCruise();

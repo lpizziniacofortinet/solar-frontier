@@ -132,25 +132,25 @@ describe('trading', () => {
   it('keeps credits, cargo and profit straight', () => {
     const sim = new Simulation();
     dock(sim, 'meridian');
-    sim.buy('food', 999);
+    sim.trade.buy('food', 999);
     const { state } = sim;
     expect(cargoTonnes(state.cargo)).toBeLessThanOrEqual(20);
     expect(state.credits).toBeGreaterThanOrEqual(0);
     const paid = 1000 - state.credits;
     expect(state.cargo.food.cost).toBe(paid);
     const n = held(state.cargo, 'food');
-    sim.sell('food', n);
+    sim.trade.sell('food', n);
     expect(state.cargo).toEqual({});
     expect(state.ledger.profit).toBe(state.credits - 1000);
     expect(state.ledger.profit).toBeLessThan(0);
-    sim.sell('food', 5); sim.buy('food', -3); sim.buy('food', NaN);
+    sim.trade.sell('food', 5); sim.trade.buy('food', -3); sim.trade.buy('food', NaN);
     expect(state.cargo).toEqual({});
   });
 
   it('does nothing away from a station', () => {
     const sim = new Simulation();
-    sim.buy('food', 5);
-    sim.service('fuel');
+    sim.trade.buy('food', 5);
+    sim.trade.service('fuel');
     expect(sim.state.credits).toBe(1000);
   });
 
@@ -158,10 +158,10 @@ describe('trading', () => {
     const sim = new Simulation();
     dock(sim, 'meridian');
     sim.state.ship.fuel = 50; sim.state.ship.hull = 90;
-    sim.service('hull');
+    sim.trade.service('hull');
     expect(sim.state.ship.hull).toBe(100);
     sim.state.credits = 50;
-    sim.service('fuel');
+    sim.trade.service('fuel');
     expect(sim.state.credits).toBe(0);
     expect(sim.state.ship.fuel).toBeGreaterThan(51);
     expect(sim.state.ship.fuel).toBeLessThan(60);
@@ -170,14 +170,14 @@ describe('trading', () => {
   it('carries food from Earth to Mars and rare metals back at a profit, after fuel', () => {
     const sim = new Simulation();
     travel(sim, 'meridian');
-    sim.buy('food', 20);
+    sim.trade.buy('food', 20);
     travel(sim, 'tharsis');
-    sim.sell('food', 20);
+    sim.trade.sell('food', 20);
     expect(sim.state.guide.sold).toBe(true);
-    sim.buy('rare', 20);
+    sim.trade.buy('rare', 20);
     travel(sim, 'meridian');
-    sim.sell('rare', 20);
-    sim.service('fuel');
+    sim.trade.sell('rare', 20);
+    sim.trade.service('fuel');
     console.log('round trip credits', sim.state.credits);
     expect(sim.state.credits).toBeGreaterThan(1300);
     expect(sim.state.credits).toBeLessThan(5000);
@@ -197,7 +197,7 @@ describe('saves', () => {
     expect(back.guide.docked).toBe(false);
     const sim = new Simulation(back);
     dock(sim, 'meridian');
-    sim.buy('water', 3);
+    sim.trade.buy('water', 3);
     expect(parse(serialize(sim.state))).toEqual(sim.state);
   });
 });

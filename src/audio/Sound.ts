@@ -156,6 +156,10 @@ export class Sound {
       this.warnAt = now + (s.impact < 2.5 ? 0.42 : 0.8);
       this.note(740, 0, 0.13, 0.09, 'square'); this.note(554, 0.15, 0.15, 0.09, 'square');
     }
+    if (s.heat > 0.8 && now > this.warnAt) {
+      this.warnAt = now + (s.heat > 1 ? 0.5 : 1.1);
+      this.note(s.heat > 1 ? 988 : 830, 0, 0.09, 0.07, 'square'); this.note(s.heat > 1 ? 988 : 830, 0.13, 0.09, 0.07, 'square');
+    }
     if (s.approach && this.settings.music) this.music(now); else this.stopMusic();
   }
 
@@ -167,6 +171,8 @@ export class Sound {
       case 'disengage': this.note(587, 0, 0.12, 0.06); this.note(392, 0.11, 0.24, 0.06); return;
       case 'lock': this.note(1175, 0, 0.05, 0.05, 'triangle'); this.note(1568, 0.07, 0.09, 0.05, 'triangle'); return;
       case 'scanned': [523, 659, 784, 1047].forEach((f, i) => this.note(f, i * 0.09, 0.35, 0.05)); return;
+      case 'scoop': this.rush(700, 0.3, 1.1); this.note(330, 0.1, 0.25, 0.05); this.note(440, 0.3, 0.4, 0.05); return;
+      case 'full': this.note(659, 0, 0.15, 0.06); this.note(880, 0.14, 0.4, 0.06); return;
       case 'clamp': this.thud(58, 0.7, 0.5); this.thud(92, 0.35, 0.18, 0.22); this.rush(2400, 0.10, 0.7, 0.35); return;
       case 'touchdown': this.thud(48, 0.6, 0.55); this.rush(500, 0.22, 0.8, 0.05); this.creak(0.10); return;
       case 'release': this.thud(80, 0.4, 0.25); this.rush(1900, 0.12, 0.5, 0.08); return;

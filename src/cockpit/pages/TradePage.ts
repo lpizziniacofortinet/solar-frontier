@@ -24,14 +24,14 @@ export class TradePage implements Page {
     const { state } = this.sim;
     const cargo = Object.keys(state.cargo)[0];
     const bargain = state.docked ? market(state.market, state.docked, state.time)
-      .filter((l) => this.sim.maxBuy(l.id) > 0).sort((a, b) => a.level - b.level)[0]?.id : undefined;
+      .filter((l) => this.sim.trade.maxBuy(l.id) > 0).sort((a, b) => a.level - b.level)[0]?.id : undefined;
     this.select(cargo ?? bargain ?? this.selected);
   }
 
   private select(id: string): void {
     this.selected = id;
     // Offer the likely order straight away: sell what is held, or else fill the hold.
-    if (this.sim.state.docked) this.amount = Math.max(1, this.sim.maxSell(id) || this.sim.maxBuy(id));
+    if (this.sim.state.docked) this.amount = Math.max(1, this.sim.trade.maxSell(id) || this.sim.trade.maxBuy(id));
   }
   private change(by: number): void { this.amount = Math.max(1, Math.min(999, this.amount + by)); }
 
@@ -41,8 +41,8 @@ export class TradePage implements Page {
     if (!this.sim.state.docked) return false;
     if (code === 'ArrowRight') { this.change(1); return true; }
     if (code === 'ArrowLeft') { this.change(-1); return true; }
-    if (code === 'KeyB') { this.sim.buy(this.selected, this.amount); return true; }
-    if (code === 'KeyN') { this.sim.sell(this.selected, this.amount); return true; }
+    if (code === 'KeyB') { this.sim.trade.buy(this.selected, this.amount); return true; }
+    if (code === 'KeyN') { this.sim.trade.sell(this.selected, this.amount); return true; }
     return false;
   }
 
@@ -108,16 +108,16 @@ export class TradePage implements Page {
     p.rect(l + 124, at, 116, 44, INK.back);
     p.box(l + 124, at, 116, 44, INK.line);
     p.text(l + 182, at + 22, `${n} t`, { size: 22, align: 'center' });
-    p.button('max', l + 370, at, inner - 370, 44, 'Max', { run: () => { this.amount = Math.max(1, sim.maxSell(id), sim.maxBuy(id)); } });
+    p.button('max', l + 370, at, inner - 370, 44, 'Max', { run: () => { this.amount = Math.max(1, sim.trade.maxSell(id), sim.trade.maxBuy(id)); } });
 
-    const canBuy = sim.maxBuy(id), canSell = sim.maxSell(id), on = held(state.cargo, id);
+    const canBuy = sim.trade.maxBuy(id), canSell = sim.trade.maxSell(id), on = held(state.cargo, id);
     const cost = quote(state.market, here, id, state.time, n, 'buy'), income = quote(state.market, here, id, state.time, n, 'sell');
     const mayBuy = n <= canBuy, maySell = n <= canSell;
-    const whyNot = () => (listing(state.market, here, id, state.time).stock < 1 ? 'Out of stock' : sim.cargoFree < 1 ? 'Hold is full' : 'Not enough credits');
+    const whyNot = () => (listing(state.market, here, id, state.time).stock < 1 ? 'Out of stock' : sim.trade.cargoFree < 1 ? 'Hold is full' : 'Not enough credits');
     p.button('buy', l, at + 58, (inner - 10) / 2, 50, mayBuy ? `Buy ${credits(cost)}` : canBuy ? `${canBuy} t at most` : whyNot(),
-      { hint: mayBuy ? 'B' : '', run: () => sim.buy(id, this.amount), tone: 'primary', disabled: !mayBuy });
+      { hint: mayBuy ? 'B' : '', run: () => sim.trade.buy(id, this.amount), tone: 'primary', disabled: !mayBuy });
     p.button('sell', l + (inner + 10) / 2, at + 58, (inner - 10) / 2, 50, maySell ? `Sell ${credits(income)}` : canSell ? `${canSell} t at most` : on ? 'None wanted' : 'None on board',
-      { hint: maySell ? 'N' : '', run: () => { sim.sell(id, this.amount); this.amount = Math.max(1, Math.min(this.amount, sim.maxSell(id))); }, tone: 'sell', disabled: !maySell });
+      { hint: maySell ? 'N' : '', run: () => { sim.trade.sell(id, this.amount); this.amount = Math.max(1, Math.min(this.amount, sim.trade.maxSell(id))); }, tone: 'sell', disabled: !maySell });
     if (on) {
       const paid = averageCost(state.cargo, id), gain = income - paid * n;
       p.text(l, at + 130, `You paid ${number(paid)} cr a tonne${maySell ? `. Selling makes ${signed(gain)} cr` : ''}`, { size: 15, color: !maySell ? INK.quiet : gain < 0 ? INK.red : INK.green, max: inner });

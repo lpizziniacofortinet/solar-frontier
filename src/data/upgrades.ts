@@ -1,48 +1,64 @@
 import type { SpacecraftSpec } from '../sim/Spacecraft';
 
-export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer';
+export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop';
 
 export interface UpgradeLevel {
+  /** For a Wayfarer; larger ships pay more, see `partPrice`. */
   price: number;
-  /** What the player gets, in one line. */
-  effect: string;
-  /** Values that replace the ship's own. Each level states all it changes. */
-  change: Partial<SpacecraftSpec>;
+  /** New values, worked out from the ship as built. Each level states all it changes. */
+  change: (ship: SpacecraftSpec) => Partial<SpacecraftSpec>;
 }
 
-export interface Upgrade { kind: UpgradeKind; name: string; note: string; standard: string; levels: UpgradeLevel[] }
+export interface Upgrade {
+  kind: UpgradeKind; name: string; note: string;
+  /** What the player gets, in one line. */
+  effect: (fitted: SpacecraftSpec) => string;
+  levels: UpgradeLevel[];
+}
+
+const figure = (n: number) => Math.round(n).toLocaleString('en-GB');
+const nice = (n: number, step: number) => Math.round(n / step) * step;
 
 export const UPGRADES: Upgrade[] = [
-  { kind: 'hold', name: 'Cargo hold', standard: '20 t',
-    note: 'More room for goods, freight and passengers.', levels: [
-      { price: 2500, effect: '32 t', change: { cargo: 32 } },
-      { price: 7500, effect: '48 t', change: { cargo: 48 } },
+  { kind: 'hold', name: 'Cargo hold', note: 'More room for goods, freight and passengers.',
+    effect: (s) => `${s.cargo} t`, levels: [
+      { price: 2500, change: (s) => ({ cargo: Math.round(s.cargo * 1.6) }) },
+      { price: 7500, change: (s) => ({ cargo: Math.round(s.cargo * 2.4) }) },
     ] },
-  { kind: 'engine', name: 'Main engines', standard: '0.20 km/s²',
-    note: 'Shorter trips. Going faster uses more fuel.', levels: [
-      { price: 4000, effect: '0.26 km/s²', change: { acceleration: 0.26 } },
-      { price: 11000, effect: '0.34 km/s²', change: { acceleration: 0.34 } },
+  { kind: 'engine', name: 'Main engines', note: 'Shorter trips. Going faster uses more fuel.',
+    effect: (s) => `${s.acceleration.toFixed(2)} km/s²`, levels: [
+      { price: 4000, change: (s) => ({ acceleration: +(s.acceleration * 1.3).toFixed(3) }) },
+      { price: 11000, change: (s) => ({ acceleration: +(s.acceleration * 1.7).toFixed(3) }) },
     ] },
-  { kind: 'tank', name: 'Fuel tank', standard: '24,000 km/s of thrust',
-    note: 'Longer range between stations.', levels: [
-      { price: 1800, effect: '32,000 km/s of thrust', change: { deltaV: 32000 } },
-      { price: 5200, effect: '42,000 km/s of thrust', change: { deltaV: 42000 } },
+  { kind: 'tank', name: 'Fuel tank', note: 'Longer range between stations.',
+    effect: (s) => `${figure(s.deltaV)} km/s of thrust`, levels: [
+      { price: 1800, change: (s) => ({ deltaV: nice(s.deltaV * 4 / 3, 1000), tank: s.tank * 4 / 3 }) },
+      { price: 5200, change: (s) => ({ deltaV: nice(s.deltaV * 1.75, 1000), tank: s.tank * 1.75 }) },
     ] },
-  { kind: 'scanner', name: 'Scanner', standard: '12 s a scan',
-    note: 'Scans faster and from further out, and the data sells for more.', levels: [
-      { price: 1500, effect: '8 s, twice the range, data worth 25% more', change: { scanTime: 8, scanRange: 2, scanValue: 1.25 } },
-      { price: 4500, effect: '5 s, four times the range, data worth 60% more', change: { scanTime: 5, scanRange: 4, scanValue: 1.6 } },
+  { kind: 'scanner', name: 'Scanner', note: 'Scans faster and from further out, and the data sells for more.',
+    effect: (s) => `${+s.scanTime.toFixed(1)} s a scan, range ×${s.scanRange}, data worth ×${+s.scanValue.toFixed(2)}`, levels: [
+      { price: 1500, change: (s) => ({ scanTime: s.scanTime * 2 / 3, scanRange: s.scanRange * 2, scanValue: s.scanValue * 1.25 }) },
+      { price: 4500, change: (s) => ({ scanTime: s.scanTime * 5 / 12, scanRange: s.scanRange * 4, scanValue: s.scanValue * 1.6 }) },
     ] },
-  { kind: 'shield', name: 'Impact shield', standard: 'none',
-    note: 'Softens collisions, and so saves on repairs.', levels: [
-      { price: 1200, effect: 'a third less damage, bumps under 0.6 km/s do none', change: { impactDamage: 12, safeImpact: 0.6 } },
-      { price: 3600, effect: 'two thirds less damage, bumps under 1 km/s do none', change: { impactDamage: 6, safeImpact: 1 } },
+  { kind: 'shield', name: 'Impact shield', note: 'Softens collisions and turns heat away, and so saves on repairs.',
+    effect: (s) => `bumps under ${+s.safeImpact.toFixed(1)} km/s do no harm, stands ${figure(s.heatLimit * 100)}% heat`, levels: [
+      { price: 1200, change: (s) => ({ impactDamage: s.impactDamage * 2 / 3, safeImpact: s.safeImpact + 0.3, heatLimit: s.heatLimit + 0.2 }) },
+      { price: 3600, change: (s) => ({ impactDamage: s.impactDamage / 3, safeImpact: s.safeImpact + 0.7, heatLimit: s.heatLimit + 0.4 }) },
     ] },
-  { kind: 'computer', name: 'Navigation computer', standard: 'autopilot',
-    note: 'Makes the autopilot cleverer.', levels: [
-      { price: 1000, effect: 'docks by itself on arrival at a station', change: { autoDock: true } },
-      { price: 4200, effect: 'also burns 25% less fuel on autopilot', change: { autoDock: true, thrift: 0.75 } },
+  { kind: 'computer', name: 'Navigation computer', note: 'Makes the autopilot cleverer.',
+    effect: (s) => (!s.autoDock ? 'autopilot' : s.thrift < 1 ? 'also burns 25% less fuel on autopilot' : 'docks by itself on arrival at a station'), levels: [
+      { price: 1000, change: () => ({ autoDock: true }) },
+      { price: 4200, change: () => ({ autoDock: true, thrift: 0.75 }) },
+    ] },
+  { kind: 'scoop', name: 'Fuel scoop', note: 'Fills the tank in the air of a giant planet, or near the Sun.',
+    effect: (s) => (!s.scoop ? 'none' : s.scoop > 1 ? 'fills twice as fast' : 'gathers fuel at speed in thin air'), levels: [
+      { price: 3200, change: () => ({ scoop: 1 }) },
+      { price: 8800, change: () => ({ scoop: 2 }) },
     ] },
 ];
 
 export const upgrade = (kind: UpgradeKind): Upgrade => UPGRADES.find((u) => u.kind === kind)!;
+
+/** Parts for a big or dear ship cost more, though not in full proportion. */
+export const partPrice = (level: UpgradeLevel, ship: SpacecraftSpec): number =>
+  nice(level.price * Math.sqrt(ship.price / 24_000), 50);

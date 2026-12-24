@@ -68,7 +68,7 @@ export class Console {
     p.line([AREA.x, 744, AREA.x + AREA.w, 744]);
     const spec = specOf(state.ship);
     p.text(24, 772, `${state.credits.toLocaleString('en-GB')} cr`, { size: 18, color: INK.amber });
-    p.text(190, 772, `Hold ${spec.cargo - this.sim.cargoFree} of ${spec.cargo} t`, { size: 16, color: INK.text });
+    p.text(190, 772, `Hold ${spec.cargo - this.sim.trade.cargoFree} of ${spec.cargo} t`, { size: 16, color: INK.text });
     const m = this.message();
     const right = state.docked ? 1040 : 1256;
     p.text(right, 772, m?.text ?? (state.docked ? `Docked at ${system.get(state.docked).name}` : ''),

@@ -1,204 +1,86 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { atlas } from './ships/atlas';
+import { type Blueprint, Hull, type Yard, mergeParts } from './ships/kit';
+import { packhorse } from './ships/packhorse';
+import { pathfinder } from './ships/pathfinder';
+import { sentinel } from './ships/sentinel';
+import { swallow } from './ships/swallow';
+import { wayfarer } from './ships/wayfarer';
 import { type Finish, Surroundings, lit, weathered } from './weather';
 import { plating, wrapPanels } from './plating';
 
-/** Builds flat-shaded geometry from quads given as four corners, anticlockwise from outside. */
-class Hull {
-  private readonly points: number[] = [];
-  quad(a: number[], b: number[], c: number[], d: number[]): this {
-    this.points.push(...a, ...b, ...c, ...a, ...c, ...d);
-    return this;
-  }
-  /** Skin a series of cross-sections, each a list of points in the same order. */
-  loft(sections: number[][][]): this {
-    for (let s = 0; s < sections.length - 1; s++) {
-      const p = sections[s], q = sections[s + 1];
-      for (let i = 0; i < p.length; i++) {
-        const j = (i + 1) % p.length;
-        this.quad(p[i], q[i], q[j], p[j]);
-      }
-    }
-    for (const [ring, flip] of [[sections[0], false], [sections.at(-1)!, true]] as const) {
-      const centre = [0, 1, 2].map((k) => ring.reduce((sum, v) => sum + v[k], 0) / ring.length);
-      for (let i = 0; i < ring.length; i++) {
-        const j = (i + 1) % ring.length;
-        this.points.push(...centre, ...(flip ? ring[j] : ring[i]), ...(flip ? ring[i] : ring[j]));
-      }
-    }
-    return this;
-  }
-  build(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.points, 3));
-    g.computeVertexNormals();
-    return g;
-  }
-}
+export const BLUEPRINTS: Record<string, Blueprint> = { wayfarer, swallow, pathfinder, packhorse, sentinel, atlas };
 
-/** Join the group's own still parts that share a material into one mesh each, to save draw calls. */
-function mergeParts(group: THREE.Group, keep: THREE.Object3D[] = []): void {
-  const byMaterial = new Map<THREE.Material, THREE.Mesh[]>();
-  for (const part of group.children) {
-    if (!(part instanceof THREE.Mesh) || keep.includes(part) || part.material instanceof THREE.ShaderMaterial) continue;
-    byMaterial.set(part.material, [...(byMaterial.get(part.material) ?? []), part]);
-  }
-  for (const [material, parts] of byMaterial) {
-    if (parts.length < 2) continue;
-    const joined = mergeGeometries(parts.map((part) => {
-      part.updateMatrix();
-      const g = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
-      return g.applyMatrix4(part.matrix);
-    }));
-    const mesh = new THREE.Mesh(joined, material);
-    mesh.castShadow = parts[0].castShadow;
-    mesh.receiveShadow = parts[0].receiveShadow;
-    for (const part of parts) { part.removeFromParent(); part.geometry.dispose(); }
-    group.add(mesh);
-  }
-}
+/** From the middle of the ship down to the ground it stands on, in metres; the same as `LEGS` in the simulation. */
+const SOLES = 7.8;
 
-/** Eight-sided fuselage section: a box with cut corners. */
-const section = (w: number, h: number, z: number, y = 0, cut = 0.42): number[][] => {
-  const cx = w * (1 - cut), cy = h * (1 - cut);
-  return [[w, y - cy, z], [w, y + cy, z], [cx, y + h, z], [-cx, y + h, z], [-w, y + cy, z], [-w, y - cy, z], [-cx, y - h, z], [cx, y - h, z]];
-};
+type Plume = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; strength: number };
 
-/** x, y, radius and strength of each engine. */
-const ENGINES: [number, number, number, number][] = [[-1.75, 0.1, 1.15, 1], [1.75, 0.1, 1.15, 1], [-8.2, 0.5, 0.8, 0.75], [8.2, 0.5, 0.8, 0.75]];
-const NOZZLE_Z = 14.2;
-/** Front thrusters: beside the cabin and on the noses of the outrigger engines. They fire forwards. */
-const RETROS: [number, number, number, number][] = [[-8.2, 0.5, 0.62, 0.3], [8.2, 0.5, 0.62, 0.3], [-3.1, -0.35, 0.42, -12.7], [3.1, -0.35, 0.42, -12.7]];
-
-const CONTAINERS = 6;
-
-/**
- * The HX-4 Wayfarer, modelled in metres with the nose towards -Z: 32 m of light freighter.
- * A glazed command module, an open cargo spine with real containers, a broad engine block, outrigger
- * engines and raked radiators.
- */
+/** A ship seen from outside: what its blueprint builds, with lights, flames and cargo that follow the game. */
 export class ShipView {
   readonly group = new THREE.Group();
-  private readonly plumes: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; strength: number }[] = [];
+  readonly plan: Blueprint;
+  private readonly plumes: Plume[] = [];
   private readonly flares: THREE.Sprite[] = [];
-  private readonly retroPlumes: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; strength: number }[] = [];
+  private readonly retroPlumes: Plume[] = [];
   private readonly retroFlares: THREE.Sprite[] = [];
+  private readonly nozzles = new THREE.MeshBasicMaterial({ color: 0x112027 });
   private readonly retroNozzles = new THREE.MeshBasicMaterial({ color: 0x112027 });
-  private retro = 0;
   private readonly jets: { sprite: THREE.Sprite; fires: (w: THREE.Vector3) => number }[] = [];
   private readonly containers: THREE.Object3D[] = [];
-  private readonly nozzles: THREE.MeshBasicMaterial;
   private readonly strobes: THREE.Object3D[] = [];
+  private readonly gear = new THREE.Group();
+  private down = 0;
   private readonly radiators: THREE.MeshStandardMaterial;
   private readonly engineLight = new THREE.PointLight(0x7fb8ff, 0, 40, 1.6);
+  private readonly materials: THREE.Material[] = [];
   private level = 0;
+  private retro = 0;
   /** What the hull reflects. */
   readonly around = new Surroundings();
 
-  constructor() {
+  constructor(readonly id: string) {
+    const plan = this.plan = BLUEPRINTS[id] ?? wayfarer;
     const { map, bump } = plating();
-    const material = (color: number, roughness: number, metalness: number, panels = true, finish: Finish = { grime: 0.45, mirror: 0.03 }) => weathered(new THREE.MeshStandardMaterial({
+    const own = <M extends THREE.Material>(m: M): M => { this.materials.push(m); return m; };
+    const material = (color: number, roughness: number, metalness: number, panels = true, finish: Finish = { grime: 0.45, mirror: 0.03 }) => own(weathered(new THREE.MeshStandardMaterial({
       color, roughness, metalness, side: THREE.DoubleSide, flatShading: true,
       ...(panels && { map, bumpMap: bump, bumpScale: 1.2 }),
-    }), this.around, finish);
-    const paint = material(0xfaf6ec, 0.55, 0.05), dark = material(0x86919a, 0.62, 0.3), trim = material(0xd8702c, 0.6, 0.05);
-    const steel = material(0x8d979d, 0.42, 0.6, false), black = material(0x20262a, 0.8, 0.2, false);
-    const glass = weathered(new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.12, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true }), this.around, { grime: 0.05, mirror: 0.16 });
-    this.radiators = new THREE.MeshStandardMaterial({ color: 0x3a434a, roughness: 0.5, metalness: 0.3, emissive: 0xc8481c, emissiveIntensity: 0, side: THREE.DoubleSide });
+    }), this.around, finish));
+    const dark = material(0x86919a, 0.62, 0.3), steel = material(0x8d979d, 0.42, 0.6, false);
+    this.radiators = own(new THREE.MeshStandardMaterial({ color: 0x3a434a, roughness: 0.5, metalness: 0.3, emissive: 0xc8481c, emissiveIntensity: 0, side: THREE.DoubleSide }));
     const add = (geometry: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = this.group) => {
       const mesh = new THREE.Mesh(wrapPanels(geometry), m);
       mesh.castShadow = mesh.receiveShadow = true;
       parent.add(mesh);
       return mesh;
     };
-    const box = (w: number, h: number, l: number, x: number, y: number, z: number, m: THREE.Material) =>
-      add(new THREE.BoxGeometry(w, h, l).translate(x, y, z), m);
-    const loft = (sections: number[][][], m: THREE.Material) => add(new Hull().loft(sections).build(), m);
+    const yard: Yard = {
+      paint: material(plan.paint, 0.55, 0.05), dark, trim: material(plan.trim, 0.6, 0.05), steel, black: material(0x20262a, 0.8, 0.2, false),
+      glass: own(weathered(new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.12, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true }), this.around, { grime: 0.05, mirror: 0.16 })),
+      radiator: this.radiators,
+      add: (g, m) => add(g, m),
+      box: (w, h, l, x, y, z, m) => add(new THREE.BoxGeometry(w, h, l).translate(x, y, z), m),
+      loft: (sections, m) => add(new Hull().loft(sections).build(), m),
+      tube: (x, y, z1, z2, r1, r2, m, sides = 12) => add(new THREE.CylinderGeometry(r2, r1, z2 - z1, sides).rotateX(Math.PI / 2).translate(x, y, (z1 + z2) / 2), m),
+    };
+    plan.build(yard);
 
-    // Command module: blunt nose, wrap-round glazing with frames, and a brow over it.
-    loft([section(0.9, 0.35, -17.6, -0.55), section(2.0, 0.75, -16, -0.5), section(2.75, 1.05, -12.4, -0.35), section(2.75, 1.2, -8.6, -0.2), section(1.9, 1.1, -7, -0.1)], paint);
-    loft([section(1.15, 0.12, -15.7, 0.25), section(1.75, 0.62, -13.9, 0.75), section(1.95, 0.8, -11.8, 0.95)], glass);
-    loft([section(2.05, 0.86, -11.8, 0.95), section(2.1, 0.95, -9, 0.95), section(1.4, 0.55, -7.2, 0.9)], paint);
-    // Window frames follow the glass: sloping up from the nose, then more gently to the brow.
-    for (const x of [-1, -0.36, 0.36, 1]) {
-      const edge = [[0.67 * x, 0.39, -15.7], [1.02 * x, 1.39, -13.9], [1.13 * x, 1.77, -11.8]].map((v) => new THREE.Vector3(...v));
-      for (const i of [0, 1]) {
-        const bar = add(new THREE.BoxGeometry(0.1, 0.1, edge[i].distanceTo(edge[i + 1])), dark);
-        bar.position.copy(edge[i]).lerp(edge[i + 1], 0.5);
-        bar.lookAt(edge[i + 1]);
-      }
-    }
-    box(2.06, 0.1, 0.12, 0, 1.4, -13.9, dark);
-    box(1.0, 0.5, 0.05, 0, -0.62, -17.66, black); // sensor window
-    for (const s of [-1, 1]) {
-      box(0.5, 0.55, 3.2, s * 2.85, -0.35, -10.8, trim);
-      box(0.24, 0.24, 2.4, s * 1.55, -1.25, -15.2, steel); // sensor booms
-    }
-
-    // Spine: a truss with tanks and conduits, open so that the cargo shows.
-    box(1.5, 1.3, 14.5, 0, 0.35, -0.2, dark);
-    box(0.7, 0.5, 13, 0, 1.25, 0, paint);
-    for (let i = 0; i < 7; i++) {
-      box(2.5, 0.16, 0.22, 0, 1.0, -6 + i * 2, steel);
-      box(0.3, 0.34, 0.8, i % 2 ? 0.55 : -0.55, 1.45, -5.4 + i * 1.9, i % 3 ? dark : trim);
-    }
-    for (const s of [-1, 1]) {
-      add(new THREE.CylinderGeometry(0.13, 0.13, 13.4, 6).rotateX(Math.PI / 2).translate(s * 0.95, 0.85, -0.2), steel);
-      add(new THREE.CylinderGeometry(0.13, 0.13, 13.4, 6).rotateX(Math.PI / 2).translate(s * 0.95, -0.35, -0.2), steel);
-    }
-    // One container for every sixth of the hold in use. Empty cradles stay visible.
-    const liveries = [0xe07a45, 0x62a9b5, 0xdcc56c, 0x86ab7a, 0xb87870, 0x8296c0];
-    for (let i = 0; i < CONTAINERS; i++) {
-      const side = i % 2 ? 1 : -1, z = -4.6 + Math.floor(i / 2) * 4.3;
-      box(1.9, 0.14, 0.2, side * 1.75, -0.95, z - 1.4, steel);
-      box(1.9, 0.14, 0.2, side * 1.75, -0.95, z + 1.4, steel);
+    const liveries = [0xe07a45, 0x62a9b5, 0xdcc56c, 0x86ab7a, 0xb87870, 0x8296c0].map((color) => material(color, 0.7, 0.1));
+    plan.crates.forEach(({ at, size: [w, h, l] }, i) => {
       const crate = new THREE.Group();
-      const m = material(liveries[i], 0.7, 0.1);
-      add(new THREE.BoxGeometry(2.1, 2.1, 3.9), m, crate);
-      for (const e of [-1.85, 0, 1.85]) add(new THREE.BoxGeometry(2.22, 2.22, 0.18).translate(0, 0, e), dark, crate);
+      add(new THREE.BoxGeometry(w, h, l), liveries[(i * 5 + Math.floor(i / 6)) % 6], crate);
+      for (const e of [-1, 0, 1]) add(new THREE.BoxGeometry(w * 1.05, h * 1.05, 0.18).translate(0, 0, e * (l / 2 - 0.1)), dark, crate);
       mergeParts(crate);
-      crate.position.set(side * 2.05, 0.2, z);
+      crate.position.set(...at);
       this.group.add(crate);
       this.containers.push(crate);
-    }
-
-    // Engine block, with intakes, main nozzles and outriggers on raked pylons.
-    loft([section(2.0, 1.2, 7, 0.2), section(3.7, 1.75, 8.6, 0.2), section(3.9, 1.85, 11.6, 0.2), section(3.3, 1.5, 13, 0.15)], paint);
-    box(3.4, 0.3, 3.2, 0, 2.1, 10, dark);
-    box(1.1, 0.5, 1.8, 0, 2.4, 10.2, trim);
-    for (const s of [-1, 1]) {
-      box(1.0, 1.1, 0.4, s * 2.7, 0.45, 8.0, black);
-      const pylon = add(new Hull().loft([
-        [[s * 3.5, 0.75, 8], [s * 3.5, 0.75, 12], [s * 3.5, 0.15, 12], [s * 3.5, 0.15, 7.6]],
-        [[s * 7.6, 0.75, 6.4], [s * 7.6, 0.75, 9.4], [s * 7.6, 0.35, 9.4], [s * 7.6, 0.35, 6.2]],
-      ]).build(), paint);
-      pylon.castShadow = true;
-      add(new THREE.BoxGeometry(2.6, 0.08, 0.5).translate(s * 5.6, 0.8, 8.2), trim);
-      // Outrigger engine: long, thin and unmistakable in outline.
-      add(new THREE.CylinderGeometry(0.62, 1.05, 2.2, 10).rotateX(-Math.PI / 2).translate(s * 8.2, 0.5, 1.6), dark);
-      add(new THREE.CylinderGeometry(1.08, 1.08, 7.6, 10).rotateX(-Math.PI / 2).translate(s * 8.2, 0.5, 6.5), paint);
-      add(new THREE.CylinderGeometry(1.16, 1.16, 0.5, 10).rotateX(-Math.PI / 2).translate(s * 8.2, 0.5, 4.2), trim);
-      add(new THREE.CylinderGeometry(1.0, 0.8, 2.4, 10).rotateX(Math.PI / 2).translate(s * 8.2, 0.5, 11.4), dark);
-      // Radiators rake up and back from the engine block.
-      const radiator = add(new Hull().loft([
-        [[s * 2.3, 1.9, 8.4], [s * 2.42, 1.9, 8.4], [s * 2.42, 1.9, 12.6], [s * 2.3, 1.9, 12.6]],
-        [[s * 5.2, 6.6, 11.6], [s * 5.27, 6.6, 11.6], [s * 5.27, 6.6, 15.4], [s * 5.2, 6.6, 15.4]],
-      ]).build(), this.radiators);
-      radiator.castShadow = true;
-      for (let i = 0; i < 5; i++) {
-        const t = 0.12 + i * 0.19;
-        box(0.26, 0.1, 4.1, s * (2.36 + 2.88 * t), 1.9 + 4.7 * t, 10.5 + 3.0 * t, steel);
-      }
-    }
-    // Dish and masts.
-    add(new THREE.SphereGeometry(0.85, 14, 6, 0, Math.PI * 2, 0, 0.9).rotateX(-0.7).translate(0, 1.9, -7.6), steel);
-    box(0.07, 2.2, 0.07, 1.2, 2.7, -9.4, steel);
-    box(0.07, 1.5, 0.07, 0.9, 2.4, -9.0, steel);
+    });
 
     // Lights: cabin windows, navigation lights, strobes and landing lamps.
-    const lamp = (color: number, x: number, y: number, z: number, size: number, glow: number) => {
+    const lamp = (color: number, [x, y, z]: [number, number, number], glow: number) => {
       const holder = new THREE.Group();
-      holder.add(new THREE.Mesh(new THREE.SphereGeometry(size, 8, 6), lit(color, 3)));
+      holder.add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), own(lit(color, 3))));
       const halo = glowSprite(color, 0.55);
       halo.scale.setScalar(glow);
       holder.add(halo);
@@ -206,21 +88,20 @@ export class ShipView {
       this.group.add(holder);
       return holder;
     };
-    lamp(0xff3b30, -9.35, 0.5, 5.5, 0.13, 1.7);
-    lamp(0x3dff88, 9.35, 0.5, 5.5, 0.13, 1.7);
-    lamp(0xfff2d8, -1.55, -1.25, -16.5, 0.14, 1.4);
-    lamp(0xfff2d8, 1.55, -1.25, -16.5, 0.14, 1.4);
-    this.strobes.push(lamp(0xffffff, -5.25, 6.7, 15.3, 0.14, 3.4), lamp(0xffffff, 5.25, 6.7, 15.3, 0.14, 3.4), lamp(0xffffff, 0, -1.7, 9, 0.14, 3));
-    const windows = lit(0xffdca0, 1.8);
-    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.42), windows);
-      w.position.set(s * 2.77, 0.3, -12 + i * 0.85);
+    const { side, nose, strobes, windows } = plan.lights;
+    const port = (p: [number, number, number]): [number, number, number] => [-p[0], p[1], p[2]];
+    lamp(0xff3b30, port(side), 1.7); lamp(0x3dff88, side, 1.7);
+    lamp(0xfff2d8, port(nose), 1.4); lamp(0xfff2d8, nose, 1.4);
+    this.strobes = strobes.map((at) => lamp(0xffffff, at, 3.2));
+    const warm = own(lit(0xffdca0, 1.8));
+    for (const at of windows) for (const p of [at, port(at)]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.42), warm);
+      w.position.set(...p);
       this.group.add(w);
     }
 
-    this.nozzles = new THREE.MeshBasicMaterial({ color: 0x112027 });
     const cone = new THREE.CylinderGeometry(0.1, 1, 1, 24, 10, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-    const newPlume = () => new THREE.Mesh(cone, new THREE.ShaderMaterial({
+    const newPlume = () => new THREE.Mesh(cone, own(new THREE.ShaderMaterial({
       uniforms: { uLevel: { value: 0 }, uTime: { value: 0 } },
       vertexShader: 'varying vec3 vP; varying float vRim; void main() { vP = position; vec4 v = modelViewMatrix * vec4(position, 1.0); vRim = abs(dot(normalize(normalMatrix * normal), normalize(-v.xyz))); gl_Position = projectionMatrix * v; }',
       fragmentShader: /* glsl */ `
@@ -235,42 +116,44 @@ export class ShipView {
           gl_FragColor = vec4(c * a * 2.3, 1.0);
         }`,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }));
-    for (const [x, y, r, strength] of ENGINES) {
-      const z = strength === 1 ? NOZZLE_Z : 13.4;
+    })));
+    const nozzle = (x: number, y: number, z: number, r: number, back: 1 | -1) => {
+      const fire = new THREE.Mesh(new THREE.CircleGeometry(r * 0.86, 20).rotateY(back > 0 ? 0 : Math.PI), back > 0 ? this.nozzles : this.retroNozzles);
+      fire.position.set(x, y, back > 0 ? z - 0.9 : z + 0.2);
+      const mesh = newPlume();
+      if (back < 0) mesh.rotation.y = Math.PI;
+      mesh.position.set(x, y, back > 0 ? z : z - 0.5);
+      mesh.scale.set(r, r, 1);
+      const flare = glowSprite(0x8fc4ff, 1);
+      flare.position.set(x, y, back > 0 ? z + 0.6 : z - 0.8);
+      this.group.add(fire, mesh, flare);
+      (back > 0 ? this.plumes : this.retroPlumes).push({ mesh, strength: r });
+      (back > 0 ? this.flares : this.retroFlares).push(flare);
+    };
+    for (const [x, y, z, r] of plan.engines) {
       add(new THREE.CylinderGeometry(r * 1.12, r * 0.75, 1.9, 20, 1, true).rotateX(Math.PI / 2).translate(x, y, z - 0.7), steel);
       add(new THREE.TorusGeometry(r * 1.12, 0.09, 6, 20).translate(x, y, z + 0.25), dark);
-      const fire = new THREE.Mesh(new THREE.CircleGeometry(r * 0.86, 20), this.nozzles);
-      fire.position.set(x, y, z - 0.9);
-      this.group.add(fire);
-      const plume = newPlume();
-      plume.position.set(x, y, z);
-      plume.scale.set(r, r, 1);
-      this.group.add(plume);
-      this.plumes.push({ mesh: plume, strength: r });
-      const flare = glowSprite(0x8fc4ff, 1);
-      flare.position.set(x, y, z + 0.6);
-      this.group.add(flare);
-      this.flares.push(flare);
+      nozzle(x, y, z, r, 1);
     }
-    for (const [x, y, r, z] of RETROS) {
+    for (const [x, y, z, r] of plan.retros) {
       add(new THREE.CylinderGeometry(r * 0.75, r * 1.1, 0.9, 14, 1, true).rotateX(Math.PI / 2).translate(x, y, z - 0.1), steel);
-      const fire = new THREE.Mesh(new THREE.CircleGeometry(r * 0.8, 14).rotateY(Math.PI), this.retroNozzles);
-      fire.position.set(x, y, z + 0.2);
-      this.group.add(fire);
-      const plume = newPlume();
-      plume.rotation.y = Math.PI;
-      plume.position.set(x, y, z - 0.5);
-      plume.scale.set(r, r, 1);
-      this.group.add(plume);
-      this.retroPlumes.push({ mesh: plume, strength: r });
-      const flare = glowSprite(0x8fc4ff, 1);
-      flare.position.set(x, y, z - 0.8);
-      this.group.add(flare);
-      this.retroFlares.push(flare);
+      nozzle(x, y, z, r, -1);
     }
     mergeParts(this.group);
-    this.engineLight.position.set(0, 1.5, 17);
+    // Landing legs, folded away in flight. Each is a strut with a foot, drawn full length and shortened to fold.
+    for (const [x, y, z] of plan.legs) for (const s of x ? [-1, 1] : [1]) {
+      const leg = new THREE.Group(), long = SOLES + y;
+      add(new THREE.CylinderGeometry(0.2, 0.26, long, 8).translate(0, -long / 2, 0), steel, leg);
+      add(new THREE.CylinderGeometry(0.34, 0.34, long * 0.45, 8).translate(0, -long * 0.22, 0), dark, leg);
+      add(new THREE.CylinderGeometry(0.75, 0.95, 0.24, 10).translate(0, -long + 0.12, 0), dark, leg);
+      const brace = add(new THREE.CylinderGeometry(0.11, 0.11, long * 0.85, 6), steel, leg);
+      brace.position.set(0, -long * 0.36, z < 0 ? 0.8 : -0.8); brace.rotation.x = z < 0 ? 0.36 : -0.36;
+      leg.position.set(x * s, y, z);
+      mergeParts(leg);
+      this.gear.add(leg);
+    }
+    this.group.add(this.gear);
+    this.engineLight.position.set(0, 1.5, plan.engines[0][2] + 3);
     this.group.add(this.engineLight);
 
     // Attitude jets: which ones fire follows from the way the ship is turning.
@@ -280,15 +163,18 @@ export class ShipView {
       this.group.add(sprite);
       this.jets.push({ sprite, fires });
     };
-    jet(0, -1.6, -15.5, (w) => w.x); jet(0, 0.9, -16.4, (w) => -w.x);
-    jet(0, 2.5, 12.6, (w) => w.x); jet(0, -1.9, 12.6, (w) => -w.x);
-    jet(2.6, -0.5, -15, (w) => w.y); jet(-2.6, -0.5, -15, (w) => -w.y);
-    jet(8.2, -0.8, 6.5, (w) => w.z); jet(-8.2, 1.8, 6.5, (w) => w.z);
-    jet(8.2, 1.8, 6.5, (w) => -w.z); jet(-8.2, -0.8, 6.5, (w) => -w.z);
+    const { nose: front, tail, side: wing } = plan.jets;
+    jet(0, front[1] - 1.1, front[2], (w) => w.x); jet(0, front[1] + 1.4, front[2] - 0.9, (w) => -w.x);
+    jet(0, tail[1] + 2.2, tail[2], (w) => w.x); jet(0, tail[1] - 2.2, tail[2], (w) => -w.x);
+    jet(front[0], front[1], front[2], (w) => w.y); jet(-front[0], front[1], front[2], (w) => -w.y);
+    for (const s of [1, -1]) for (const u of [1, -1]) jet(wing[0] * s, wing[1] + u * 1.3, wing[2], (w) => -w.z * s * u);
   }
 
   /** `thrust` is 1 at full power; `push` is the change of turn rate, which is what jets cause. */
-  update(thrust: number, push: THREE.Vector3, cargoShare: number, seconds: number, dt: number): void {
+  update(thrust: number, push: THREE.Vector3, cargoShare: number, landing: boolean, seconds: number, dt: number): void {
+    this.down += Math.max(-dt / 2, Math.min(dt / 2, Number(landing) - this.down));
+    this.gear.visible = this.down > 0;
+    for (const leg of this.gear.children) leg.scale.y = Math.max(0.01, this.down);
     this.level += (Math.max(0, thrust) - this.level) * (1 - Math.exp(-dt * 7));
     this.retro += (Math.max(0, -thrust) - this.retro) * (1 - Math.exp(-dt * 7));
     const { level, retro } = this;
@@ -300,12 +186,12 @@ export class ShipView {
     }
     // Engines idle with a dull glow, so the ship never looks switched off.
     this.flares.forEach((f, i) => {
-      f.scale.setScalar(ENGINES[i][2] * (1.6 + 5.5 * Math.min(level, 1.5)));
+      f.scale.setScalar(this.plan.engines[i][3] * (1.6 + 5.5 * Math.min(level, 1.5)));
       f.material.opacity = 0.16 + 0.75 * Math.min(1, level);
     });
     this.retroFlares.forEach((f, i) => {
       f.visible = retro > 0.01;
-      f.scale.setScalar(RETROS[i][2] * (1.6 + 5.5 * Math.min(retro, 1.5)));
+      f.scale.setScalar(this.plan.retros[i][3] * (1.6 + 5.5 * Math.min(retro, 1.5)));
       f.material.opacity = 0.8 * Math.min(1, retro);
     });
     const hot = new THREE.Color(2.6, 3.1, 4);
@@ -319,10 +205,16 @@ export class ShipView {
       sprite.visible = f > 0.05;
       sprite.scale.setScalar(0.8 + 2.4 * f);
     }
-    const crates = Math.ceil(cargoShare * CONTAINERS - 1e-6);
+    const crates = Math.ceil(cargoShare * this.containers.length - 1e-6);
     this.containers.forEach((c, i) => { c.visible = i < crates; });
     const beat = seconds % 1.5;
     this.strobes.forEach((s, i) => { s.visible = beat > i * 0.12 && beat < i * 0.12 + 0.07; });
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    for (const m of this.materials) m.dispose();
   }
 }
 
@@ -340,54 +232,4 @@ export function glowSprite(color: number, opacity: number): THREE.Sprite {
     glowMap = new THREE.CanvasTexture(canvas);
   }
   return new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap, color, opacity, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-}
-
-const DUST = 700;
-const DUST_BOX = 400;
-
-/** Specks that stream past, so that speed can be felt. Accelerated time draws them out into streaks. */
-export class DustView {
-  readonly mesh: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  private readonly seeds: THREE.Vector3[] = [];
-  private readonly drift = new THREE.Vector3();
-  private readonly positions = new Float32Array(DUST * 6);
-  private readonly colors = new Float32Array(DUST * 6);
-  private rush = 0;
-
-  constructor() {
-    for (let i = 0; i < DUST; i++) {
-      this.seeds.push(new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(DUST_BOX));
-      // Bright at the leading end, fading to nothing behind.
-      const tint = 0.6 + Math.random() * 0.4;
-      this.colors.set([tint * 0.75, tint * 0.88, tint, 0, 0, 0], i * 6);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
-    this.mesh = new THREE.LineSegments(g, new THREE.LineBasicMaterial({
-      vertexColors: true, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    this.mesh.frustumCulled = false;
-  }
-
-  /** Real speeds would be a blur, so the drawn speed grows with the logarithm of the true one. */
-  update(direction: THREE.Vector3, speed: number, warp: number, dt: number): void {
-    this.mesh.visible = speed > 0.01;
-    if (!this.mesh.visible) return;
-    const target = Math.log10(warp) * Math.min(1, speed / 3);
-    this.rush += (target - this.rush) * (1 - Math.exp(-dt * 3));
-    const pace = 22 * Math.log10(1 + speed * 12) + 75 * this.rush;
-    this.drift.addScaledVector(direction, pace * dt);
-    const streak = 0.4 + pace * 0.1 + 26 * this.rush ** 1.4;
-    const count = Math.round(DUST * Math.min(1, 0.4 + this.rush * 0.3));
-    this.mesh.geometry.setDrawRange(0, count * 2);
-    const wrap = (n: number) => (((n % DUST_BOX) + DUST_BOX) % DUST_BOX) - DUST_BOX / 2;
-    for (let i = 0; i < count; i++) {
-      const s = this.seeds[i];
-      const x = wrap(s.x - this.drift.x), y = wrap(s.y - this.drift.y), z = wrap(s.z - this.drift.z);
-      this.positions.set([x, y, z, x + direction.x * streak, y + direction.y * streak, z + direction.z * streak], i * 6);
-    }
-    this.mesh.geometry.attributes.position.needsUpdate = true;
-    this.mesh.material.opacity = Math.min(0.9, 0.16 + Math.min(speed, 2) * 0.12 + this.rush * 0.16);
-  }
 }

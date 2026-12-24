@@ -1,19 +1,27 @@
-import { type UpgradeKind, upgrade } from '../data/upgrades';
+import { SHIPS } from '../data/ships';
+import { type UpgradeKind, partPrice, upgrade } from '../data/upgrades';
 import { type Quat, type Vec3, quat, rotate, vec } from './math';
 
 /** Share of engine power left when the tank is empty, so that a ship can always limp home. */
 export const LIMP = 0.15;
 
-/** Performance figures. Later ships and upgrades only need a different one of these. */
+/** Everything about a kind of ship that the rules need. Fitted parts replace some of it. */
 export interface SpacecraftSpec {
   id: string;
   name: string;
+  role: string;
+  note: string;
+  /** New, in credits, and the stations that sell it. */
+  price: number;
+  yards: string[];
   /** Main engine acceleration, km/s2. */
   acceleration: number;
   /** Multiplier while the boost key is held. */
   boost: number;
   /** Velocity change available from a full tank, km/s. */
   deltaV: number;
+  /** Fuel in a full tank, tonnes. It only sets the price of filling it. */
+  tank: number;
   /** Hold size, tonnes. */
   cargo: number;
   /** Fastest turn rate, rad/s: pitch, yaw, roll. */
@@ -24,34 +32,25 @@ export interface SpacecraftSpec {
   scanTime: number;
   scanRange: number;
   scanValue: number;
+  /** How much harder than a Wayfarer's the hull is to burn or break through. */
+  armour: number;
   /** Hull percentage lost per km/s of impact, and the speed below which none is. */
   impactDamage: number;
   safeImpact: number;
+  /** Heat that the hull stands: 1 is 100% on the gauge. */
+  heatLimit: number;
+  /** Mounts for weapons. */
+  hardpoints: number;
   /** Autopilot requests docking on arrival at a station. */
   autoDock: boolean;
   /** Multiplier on fuel used by the autopilot. */
   thrift: number;
+  /** Speed of the fuel scoop, or 0 without one. */
+  scoop: number;
 }
 
-export const WAYFARER: SpacecraftSpec = {
-  id: 'wayfarer',
-  name: 'HX-4 Wayfarer',
-  acceleration: 0.2,
-  boost: 3,
-  deltaV: 24000,
-  cargo: 20,
-  turnRate: vec(0.9, 0.75, 1.6),
-  turnResponse: 5,
-  scanTime: 12,
-  scanRange: 1,
-  scanValue: 1,
-  impactDamage: 18,
-  safeImpact: 0.3,
-  autoDock: false,
-  thrift: 1,
-};
-
-export const SPACECRAFT: Record<string, SpacecraftSpec> = { [WAYFARER.id]: WAYFARER };
+export const SPACECRAFT: Record<string, SpacecraftSpec> = Object.fromEntries(SHIPS.map((s) => [s.id, s]));
+export const WAYFARER = SPACECRAFT.wayfarer;
 
 export interface ShipState {
   specId: string;
@@ -69,13 +68,15 @@ export interface ShipState {
   /** 0 to 100. */
   fuel: number;
   hull: number;
+  /** Heat of the hull; it takes harm above the 100 times `heatLimit` that it stands. */
+  heat: number;
   /** Signed main engine output, for effects and instruments: 1 is full, above 1 is boost. */
   thrust: number;
 }
 
 export const createShip = (): ShipState => ({
   specId: WAYFARER.id, upgrades: {}, refId: 'earth', position: vec(), velocity: vec(),
-  attitude: quat(), angularVelocity: vec(), fuel: 100, hull: 100, thrust: 0,
+  attitude: quat(), angularVelocity: vec(), fuel: 100, hull: 100, heat: 0, thrust: 0,
 });
 
 const fitted = new Map<string, SpacecraftSpec>();
@@ -84,9 +85,10 @@ export function specOf(ship: Pick<ShipState, 'specId' | 'upgrades'>): Spacecraft
   const key = `${ship.specId}${JSON.stringify(ship.upgrades)}`;
   let spec = fitted.get(key);
   if (!spec) {
-    spec = { ...SPACECRAFT[ship.specId] };
+    const built = SPACECRAFT[ship.specId];
+    spec = { ...built };
     for (const [kind, level] of Object.entries(ship.upgrades)) {
-      if (level) Object.assign(spec, upgrade(kind as UpgradeKind).levels[level - 1].change);
+      if (level) Object.assign(spec, upgrade(kind as UpgradeKind).levels[level - 1].change(built));
     }
     fitted.set(key, spec);
   }
@@ -95,3 +97,13 @@ export function specOf(ship: Pick<ShipState, 'specId' | 'upgrades'>): Spacecraft
 
 /** Ship axes: +X right, +Y up, -Z out of the nose. */
 export const noseOf = (ship: ShipState): Vec3 => rotate(ship.attitude, vec(0, 0, -1));
+
+/** What a yard gives for a ship: most of its price and half that of its parts, less for a worn hull. */
+export function tradeIn(ship: ShipState): number {
+  const built = SPACECRAFT[ship.specId];
+  let parts = 0;
+  for (const [kind, level] of Object.entries(ship.upgrades)) {
+    for (const l of upgrade(kind as UpgradeKind).levels.slice(0, level)) parts += partPrice(l, built);
+  }
+  return Math.round((built.price * (0.8 - 0.4 * (1 - ship.hull / 100)) + parts * 0.5) / 10) * 10;
+}

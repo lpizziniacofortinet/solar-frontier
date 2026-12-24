@@ -20,12 +20,12 @@ export class MissionsPage implements Page {
 
   open(): void { this.confirming = null; }
 
-  private get offers() { return this.sim.state.docked ? this.sim.offers() : []; }
+  private get offers() { return this.sim.state.docked ? this.sim.jobs.offers() : []; }
 
   key(code: string): boolean {
     const by = arrows(code), ids = this.offers.map((o) => o.id);
     if (by && ids.length) { this.selected = stepIn(ids, this.selected, by); return true; }
-    if (code === 'Enter' && ids.includes(this.selected)) { this.sim.acceptMission(this.selected); return true; }
+    if (code === 'Enter' && ids.includes(this.selected)) { this.sim.jobs.accept(this.selected); return true; }
     return false;
   }
 
@@ -48,7 +48,7 @@ export class MissionsPage implements Page {
     const m = offers.find((o) => o.id === this.selected) ?? offers[0];
     this.selected = m?.id ?? '';
     offers.slice(0, 8).forEach((o, i) => {
-      const barred = !!sim.refusal(o);
+      const barred = !!sim.jobs.refusal(o);
       row(p, `job-${o.id}`, x, y + 24 + i * h, w, h, o.id === this.selected, () => { this.selected = o.id; }, columns, [
         { text: KIND_NAMES[o.kind], color: barred ? INK.quiet : TINT[o.kind], size: 15 }, { text: headline(o, system), color: barred ? INK.quiet : INK.text },
         { text: formatDuration(o.allowance), color: INK.quiet, size: 15 }, credits(payFor(o, state.reputation))]);
@@ -66,8 +66,8 @@ export class MissionsPage implements Page {
       fact(p, l, at + 24, inner, 'Time allowed', formatDuration(m.allowance));
       fact(p, l, at + 48, inner, 'Autopilot time there', there === null ? '--' : formatDuration(there));
       fact(p, l, at + 72, inner, 'Hold space', berth(m) ? `${berth(m)} t` : 'none');
-      const refusal = sim.refusal(m);
-      p.button('accept', l, y + 268, inner, 42, refusal ?? 'Accept job', { hint: refusal ? '' : 'Enter', run: () => sim.acceptMission(m.id), tone: 'primary', disabled: !!refusal });
+      const refusal = sim.jobs.refusal(m);
+      p.button('accept', l, y + 268, inner, 42, refusal ?? 'Accept job', { hint: refusal ? '' : 'Enter', run: () => sim.jobs.accept(m.id), tone: 'primary', disabled: !!refusal });
     }
     return y + 336;
   }
@@ -98,11 +98,11 @@ export class MissionsPage implements Page {
     p.text(x + 772, mid, credits(m.reward), { size: 16, align: 'right', color: INK.amber });
     const b = h - 16;
     if (m.kind === 'collection' && m.to === state.docked && held(state.cargo, m.good!) >= m.tonnes) {
-      p.button(`give-${m.id}`, x + 796, y + 5, 180, b, 'Hand over', { run: () => sim.handOver(m.id), tone: 'sell' });
+      p.button(`give-${m.id}`, x + 796, y + 5, 180, b, 'Hand over', { run: () => sim.jobs.handOver(m.id), tone: 'sell' });
     } else p.button(`go-${m.id}`, x + 796, y + 5, 180, b, 'Set course', { run: () => sim.setTarget(nextStop(m)), tone: state.targetId === nextStop(m) ? 'on' : 'plain' });
     const sure = this.confirming === m.id;
     p.button(`drop-${m.id}`, x + 986, y + 5, 240, b, sure ? 'Lose reputation?' : 'Give up', {
-      run: () => { if (sure) { this.confirming = null; sim.abandonMission(m.id); } else this.confirming = m.id; },
+      run: () => { if (sure) { this.confirming = null; sim.jobs.abandon(m.id); } else this.confirming = m.id; },
     });
   }
 }
