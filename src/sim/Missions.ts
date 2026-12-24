@@ -1,0 +1,170 @@
+import { COMMODITIES, commodity } from '../data/commodities';
+import { STATIONS, station } from '../data/stations';
+import { SURVEYS } from '../data/surveys';
+import { distance } from './math';
+import { travelTime } from './Navigation';
+import { hash, pick } from './random';
+import type { Ephemeris, SolarSystem } from './SolarSystem';
+import { WAYFARER } from './Spacecraft';
+
+export type MissionKind = 'delivery' | 'emergency' | 'passengers' | 'collection' | 'survey' | 'race';
+
+/** A job as offered. Like prices, offers follow from the station and the date alone. */
+export interface Mission {
+  id: string;
+  kind: MissionKind;
+  from: string;
+  /** Where the job ends: a station to dock at, or the last body of a race. */
+  to: string;
+  /** Freight, or goods to be found and brought. */
+  good: string | null;
+  tonnes: number;
+  passengers: number;
+  /** Bodies to scan or to pass, in order. */
+  stops: string[];
+  reward: number;
+  /** Seconds allowed from the moment the job is taken. */
+  allowance: number;
+  /** Reputation gained for success. */
+  honour: number;
+  /** Reputation needed to be given the job. */
+  standing: number;
+}
+
+export interface ActiveMission extends Mission {
+  accepted: number;
+  deadline: number;
+  /** Stops done so far. */
+  progress: number;
+}
+
+export interface MissionRecord { kind: MissionKind; from: string; to: string; reward: number; time: number; success: boolean }
+
+export interface MissionState {
+  active: ActiveMission[];
+  /** Offers already taken, so that they leave the board. */
+  taken: string[];
+  /** Latest first. */
+  record: MissionRecord[];
+  completed: number;
+}
+
+export const createMissions = (): MissionState => ({ active: [], taken: [], record: [], completed: 0 });
+
+export const MAX_JOBS = 5;
+/** Hold space for one passenger's cabin and supplies, tonnes. */
+export const CABIN = 2;
+
+/** Hold space a job takes while it is under way. */
+export const berth = (m: Mission): number =>
+  m.kind === 'delivery' || m.kind === 'emergency' ? m.tonnes : m.passengers * CABIN;
+export const freight = (active: Mission[]): number => active.reduce((sum, m) => sum + berth(m), 0);
+
+const RANKS: [number, string][] = [[75, 'Renowned'], [50, 'Respected'], [30, 'Trusted'], [12, 'Known'], [0, 'Newcomer']];
+export const rankOf = (reputation: number): string => RANKS.find(([least]) => reputation >= least)![1];
+/** Stations pay well-known pilots up to half as much again. */
+export const payFor = (m: Mission, reputation: number): number => Math.round((m.reward * (1 + reputation / 200)) / 10) * 10;
+
+const HOUR = 3600;
+/** Each place on the board: the kinds of job it holds, and the standing it asks for. */
+const SLOTS: { kinds: MissionKind[]; standing: number }[] = [
+  { kinds: ['delivery'], standing: 0 },
+  { kinds: ['passengers'], standing: 0 },
+  { kinds: ['collection'], standing: 0 },
+  { kinds: ['survey'], standing: 0 },
+  { kinds: ['emergency'], standing: 0 },
+  { kinds: ['race'], standing: 0 },
+  { kinds: ['delivery', 'passengers', 'emergency'], standing: 12 },
+  { kinds: ['delivery', 'survey', 'race'], standing: 30 },
+];
+
+/** Autopilot time between two places for an unimproved ship, with docking. */
+const tripTime = (eph: Ephemeris, a: string, b: string): number =>
+  travelTime(Math.max(50, distance(eph.position[a], eph.position[b])), 0, WAYFARER.acceleration) + 600;
+
+const round = (n: number): number => Math.round(n / 10) * 10;
+const between = (low: number, high: number, seed: string): number => low + Math.floor(hash(seed) * (high - low + 1));
+
+/** The jobs on a station's board at a given time. */
+export function offersAt(system: SolarSystem, from: string, time: number): Mission[] {
+  return SLOTS.map(({ kinds, standing }, slot) => {
+    // Places change at different times, so the board is never swept clean at once.
+    const period = (40 + slot * 7) * HOUR;
+    const n = Math.floor(time / period + hash(`${from}.${slot}`));
+    const id = `${from}.${slot}.${n}`;
+    const eph = system.ephemeris((n - hash(`${from}.${slot}`)) * period);
+    return makeOffer(system, eph, id, from, pick(kinds, `${id}.kind`), standing);
+  });
+}
+
+function makeOffer(system: SolarSystem, eph: Ephemeris, id: string, from: string, kind: MissionKind, standing: number): Mission {
+  const big = standing > 0;
+  const others = STATIONS.map((s) => s.body.id).filter((s) => s !== from);
+  const m: Mission = {
+    id, kind, from, to: pick(others, `${id}.to`), good: null, tonnes: 0, passengers: 0, stops: [],
+    reward: 0, allowance: 0, honour: big ? 5 : 3, standing,
+  };
+  const needs = (s: string, good: string) => station(s)!.needs[good];
+  const best = (score: (good: string) => number, choices: number) =>
+    pick(COMMODITIES.map((c) => c.id).sort((a, b) => score(b) - score(a)).slice(0, choices), `${id}.good`);
+  const hours = tripTime(eph, from, m.to) / HOUR;
+
+  switch (kind) {
+    case 'delivery':
+      m.good = best((g) => needs(m.to, g) - needs(from, g), 4);
+      m.tonnes = big ? between(16, 30, `${id}.t`) : between(3, 14, `${id}.t`);
+      m.reward = (220 + 270 * hours) * (0.55 + m.tonnes / 12);
+      m.allowance = (hours * 2.5 + 6) * HOUR;
+      break;
+    case 'emergency':
+      m.good = pick(['medical', 'food', 'water', 'machinery'], `${id}.good`);
+      m.tonnes = big ? between(12, 20, `${id}.t`) : between(2, 8, `${id}.t`);
+      m.reward = (420 + 420 * hours) * (0.7 + m.tonnes / 14);
+      m.allowance = (hours * 1.35 + 0.5) * HOUR;
+      m.honour += 2;
+      break;
+    case 'passengers':
+      m.passengers = big ? between(7, 12, `${id}.p`) : between(1, 5, `${id}.p`);
+      m.reward = (130 + 150 * hours) * (m.passengers + 1);
+      m.allowance = (hours * 2 + 4) * HOUR;
+      break;
+    case 'collection':
+      // The station asks for something it is short of. The pilot finds it anywhere and is paid well over the odds.
+      m.to = from;
+      m.good = best((g) => needs(from, g), 4);
+      m.tonnes = between(3, 10, `${id}.t`);
+      m.reward = m.tonnes * commodity(m.good).price * (1 + 0.38 * needs(from, m.good)) * 1.45 + 150;
+      m.allowance = (hours * 4 + 24) * HOUR;
+      break;
+    case 'survey': {
+      m.to = from;
+      m.stops = [pick(Object.keys(SURVEYS).filter((b) => b !== 'earth'), `${id}.body`)];
+      const out = tripTime(eph, from, m.stops[0]) / HOUR;
+      m.reward = 380 + 480 * out + (big ? 700 : 0);
+      m.allowance = (out * 4 + 12) * HOUR;
+      break;
+    }
+    case 'race': {
+      const bodies = system.bodies.filter((b) => b.kind === 'planet' || b.kind === 'moon').map((b) => b.id);
+      let at = from, total = 0;
+      for (let i = 0; i < (big ? 4 : 3); i++) {
+        const next = pick(bodies.filter((b) => !m.stops.includes(b)), `${id}.stop${i}`);
+        total += tripTime(eph, at, next) / HOUR;
+        m.stops.push(next);
+        at = next;
+      }
+      m.to = at;
+      m.reward = 260 + 330 * total;
+      m.allowance = (total * 1.2 + 0.5) * HOUR;
+      break;
+    }
+  }
+  m.reward = round(m.reward);
+  m.allowance = Math.ceil(m.allowance / HOUR) * HOUR;
+  return m;
+}
+
+/** Where a job sends the pilot next. */
+export function nextStop(m: Mission & { progress?: number }): string {
+  return m.stops[m.progress ?? 0] ?? m.to;
+}

@@ -1,0 +1,430 @@
+import * as THREE from 'three';
+import type { Snapshot } from '../core/Simulation';
+import { freight } from '../sim/Missions';
+import { cargoTonnes } from '../sim/Inventory';
+import { specOf } from '../sim/Spacecraft';
+import type { GameState } from '../core/GameState';
+import type { SolarSystem } from '../sim/SolarSystem';
+import type { CelestialBody } from '../sim/CelestialBody';
+import { type Vec3, add, addScaled, dot, length, normalize, scale, sub, vec } from '../sim/math';
+import { HIGHEST, PAD, groundRadius } from '../sim/Surface';
+import { isSolid } from '../sim/Terrain';
+import { BodyView } from './BodyView';
+import { Cockpit, type Hit } from '../cockpit/Cockpit';
+import { MAP_WINDOW } from '../cockpit/pages/MapPage';
+import { AsteroidView } from './AsteroidView';
+import { CameraRig, SEAT } from './CameraRig';
+import { InstrumentBand } from './InstrumentBand';
+import { SightView } from './SightView';
+import { GroundView } from './GroundView';
+import { RockView } from './RockView';
+import { PortView } from './PortView';
+import { MapView } from './MapView';
+import { PlanetBaker } from './PlanetBaker';
+import { OrbitLines } from './OrbitLines';
+import { DustView, ShipView, glowSprite } from './ShipView';
+import { SkyView } from './SkyView';
+import { StationView, TrafficView } from './StationView';
+
+const METRE = 0.001;
+
+/** What the frame shows besides the state of the game. */
+export interface ViewOptions {
+  labels: boolean;
+  /** Mouse steering, drawn as a dot, while it is in use. */
+  stick: { x: number; y: number } | null;
+  /** The 3D map is wanted on the lower console, with this course. */
+  map: boolean;
+  route: Vec3[];
+  /** Instruments under the outside view; off behind the title page. */
+  band: boolean;
+  /** The mouse is looking round, and the middle of the view points at something that can be pressed. */
+  aiming: boolean;
+  over: boolean;
+}
+
+export interface ScreenPoint { x: number; y: number; onScreen: boolean; behind: boolean }
+
+/**
+ * Draws a frame in layers. Space is drawn in kilometres with the camera at the origin and a
+ * logarithmic depth buffer. Dust and the sighting marks go over it, and then the ship, or the
+ * cabin round the pilot, in metres. No astronomical coordinate ever reaches the GPU.
+ */
+export class Renderer {
+  readonly rig = new CameraRig();
+  readonly map: MapView;
+  width = 1;
+  height = 1;
+  private readonly gl: THREE.WebGLRenderer;
+  private readonly space = new THREE.Scene();
+  private readonly near = new THREE.Scene();
+  private readonly spaceCamera = new THREE.PerspectiveCamera(60, 1, 0.0005, 2e8);
+  private readonly views: BodyView[] = [];
+  private readonly stations: (StationView | PortView)[] = [];
+  private readonly ground: GroundView;
+  /** Sunlight for stations. Planets are lit by their own shaders. */
+  private readonly stationSun = new THREE.DirectionalLight(0xfff1de, 3.2);
+  private readonly sky: SkyView;
+  private readonly ship = new ShipView();
+  readonly cockpit: Cockpit;
+  private readonly sights: SightView;
+  private readonly band: InstrumentBand;
+  /** Just outside the hull: dust streaming past, and the glow of the front thrusters. */
+  private readonly outside = new THREE.Scene();
+  private readonly retroGlow = [-1, 1].map((x) => { const s = glowSprite(0x7fb8ff, 0); s.position.set(x * 3.1, 0, -2.6); s.scale.set(1.8, 2.6, 1); return s; });
+  private readonly retroMount = new THREE.Group();
+  private retro = 0;
+  private readonly asteroids = new AsteroidView();
+  private readonly rocks = new RockView();
+  private readonly mapPicture = new THREE.WebGLRenderTarget(1280, 800, { type: THREE.HalfFloatType, samples: 4 });
+  private readonly traffic = new TrafficView();
+  private readonly orbits: OrbitLines;
+  showOrbits = true;
+  private readonly lastTurn = new THREE.Vector3();
+  private readonly push = new THREE.Vector3();
+  /** A dim light from behind the viewer, so that shaded sides keep their shape. */
+  private readonly fill = new THREE.DirectionalLight(0x9fc0dc, 0.95);
+  private readonly dust = new DustView();
+  /** Light from the sky, for ships and buildings on worlds with air. */
+  private readonly skyLight = [new THREE.AmbientLight(0x9fb2c0, 0.35), new THREE.AmbientLight(0x9fb2c0, 0.5)];
+  /** The ship's shadow on the ground close below it. */
+  private readonly shade = new THREE.Mesh(new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.6 }));
+  private readonly sun = new THREE.DirectionalLight(0xfff1de, 4.6);
+  private readonly planetshine = new THREE.DirectionalLight(0xffffff, 0);
+  /** Resolution multiplier, lowered automatically when frames run long. */
+  private quality = 1;
+  private slow = 0;
+  private fast = 0;
+
+  private constructor(gl: THREE.WebGLRenderer, private readonly system: SolarSystem, textures: Map<string, THREE.Texture>, clouds: THREE.Texture, width: number) {
+    this.gl = gl;
+    this.sky = new SkyView(gl, system.sun.radius);
+    this.space.add(this.sky.group);
+    for (const body of system.bodies) {
+      if (body.kind === 'star') continue;
+      if (body.isStation) {
+        const station = body.kind === 'port' ? new PortView(body, system) : new StationView(body);
+        this.stations.push(station);
+        this.space.add(station.group);
+        continue;
+      }
+      const view = new BodyView(body, {
+        map: textures.get(body.id)!, clouds: body.id === 'earth' ? clouds : undefined,
+        texel: 1 / (body.kind === 'moon' && body.id !== 'moon' ? width / 2 : width),
+      });
+      this.views.push(view);
+      this.space.add(view.group);
+    }
+    this.ground = new GroundView(system, this.views);
+    this.space.add(this.ground.mesh);
+    this.orbits = new OrbitLines(system);
+    this.stationSun.castShadow = true;
+    this.stationSun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.stationSun.shadow.camera, { left: -0.36, right: 0.36, top: 0.36, bottom: -0.36, near: 0.1, far: 1.4 });
+    this.stationSun.shadow.normalBias = 0.0015;
+    this.space.add(this.orbits.group, this.traffic.group, this.stationSun, this.stationSun.target, this.skyLight[0]);
+    this.map = new MapView(system, textures);
+    this.map.frameIn(1280, 800, MAP_WINDOW);
+    this.space.add(this.asteroids.group, this.rocks.group);
+    this.cockpit = new Cockpit(gl);
+    this.cockpit.mapPane.material.map = this.mapPicture.texture;
+    this.sights = new SightView(system);
+    this.band = new InstrumentBand(this.cockpit.displays);
+    this.retroMount.add(...this.retroGlow);
+    this.outside.add(this.dust.mesh, this.retroMount);
+
+    this.shade.receiveShadow = true;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 80 });
+    this.sun.shadow.normalBias = 0.05;
+    this.near.add(this.fill, this.fill.target, this.ship.group, this.cockpit.group, this.sun, this.sun.target, this.planetshine,
+      this.planetshine.target, this.skyLight[1], this.shade);
+  }
+
+  /** Create the renderer and draw all planet textures, reporting progress from 0 to 1. */
+  static async create(canvas: HTMLCanvasElement, system: SolarSystem, textureWidth: number, progress: (p: number, name: string) => void): Promise<Renderer> {
+    const gl = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    gl.shadowMap.enabled = true;
+    gl.autoClear = false;
+    const width = Math.min(textureWidth, gl.capabilities.maxTextureSize);
+    const baker = new PlanetBaker(gl, width);
+    const textures = new Map<string, THREE.Texture>();
+    const worlds = system.bodies.filter((b) => b.kind === 'planet' || b.kind === 'moon');
+    for (const [i, body] of worlds.entries()) {
+      progress(i / (worlds.length + 1), body.name);
+      await nextFrame();
+      textures.set(body.id, baker.bake(body.id, body.kind === 'moon'));
+    }
+    progress(worlds.length / (worlds.length + 1), 'Clouds');
+    await nextFrame();
+    const clouds = baker.bake('earth', false, true);
+    baker.dispose();
+    const renderer = new Renderer(gl, system, textures, clouds, width);
+    renderer.resize();
+    return renderer;
+  }
+
+  resize(): void {
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.quality);
+    this.gl.setSize(this.width, this.height, false);
+    for (const camera of [this.spaceCamera, this.rig.camera]) camera.aspect = this.width / this.height;
+    this.sights.resize(this.width, this.height);
+    this.band.resize(this.width, this.height);
+  }
+
+  draw(state: GameState, frame: Snapshot, seconds: number, dt: number, view: ViewOptions): void {
+    const { rig } = this;
+    this.watchFrameTime(dt);
+    const attitude = new THREE.Quaternion(frame.attitude.x, frame.attitude.y, frame.attitude.z, frame.attitude.w);
+    const world = this.system.get(state.ship.refId);
+    rig.head.low = isSolid(world.id) && length(state.ship.position) - world.radius < 12 && !state.autopilot;
+    rig.update(attitude, dt);
+
+    const p = rig.camera.position;
+    this.keepAboveGround(state, frame);
+    this.castOnGround(state, frame);
+    const eye = add(frame.shipPosition, vec(p.x * METRE, p.y * METRE, p.z * METRE));
+    const camera = this.spaceCamera;
+    camera.fov = rig.camera.fov;
+    camera.quaternion.copy(rig.camera.quaternion);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+
+    const pixels = this.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    for (const view of this.views) view.update(frame.eph, eye, pixels, this.neighbours(view.body));
+    for (const station of this.stations) station.update(frame.eph, eye, pixels, seconds);
+    const near = this.stations.reduce((a, b) => (b.distance < a.distance ? b : a));
+    this.traffic.update(near.distance < 40 && near instanceof StationView ? near : null, seconds);
+    this.ground.update(frame.eph, eye);
+    this.asteroids.update(eye, this.gl.getPixelRatio(), seconds);
+    this.orbits.group.visible = this.showOrbits;
+    this.orbits.update(frame.eph, eye, state.targetId);
+    const sunSeen = this.sunVisibility(eye, frame);
+    const low = isSolid(world.id) ? world : null;
+    this.rocks.update(low, frame.eph, low && this.system.orientation(low, frame.eph), eye, normalize(scale(eye, -1)), sunSeen);
+    this.throughAir(state, frame, eye);
+    this.asteroids.group.visible = this.air.daylight < 0.4;
+    this.sky.update(eye, sunSeen, this.gl.getPixelRatio(), this.air.daylight, this.air.sunlight);
+
+    const external = rig.mode === 'external';
+    this.ship.group.visible = external;
+    this.cockpit.group.visible = !external;
+    this.ship.group.quaternion.copy(attitude);
+    this.cockpit.group.quaternion.copy(attitude);
+    this.cockpit.group.position.copy(SEAT).applyQuaternion(attitude);
+    const w = state.ship.angularVelocity;
+    const turn = new THREE.Vector3(w.x, w.y, w.z);
+    this.push.lerp(turn.clone().sub(this.lastTurn).divideScalar(Math.max(dt, 1e-3) * 2), 1 - Math.exp(-dt * 12));
+    this.lastTurn.copy(turn);
+    const cargo = (cargoTonnes(state.cargo) + freight(state.missions.active)) / specOf(state.ship).cargo;
+    if (external) this.ship.update(state.ship.thrust, this.push, cargo, seconds, dt);
+    else this.cockpit.update(state.ship, dt);
+    this.brakeGlow(state.ship.thrust, external, seconds, dt);
+    this.fill.position.set(-0.4, 0.5, 1).applyQuaternion(rig.camera.quaternion).multiplyScalar(40).add(this.fill.target.position);
+    this.light(state, frame, sunSeen, external, dt);
+    const v = state.ship.velocity;
+    const speed = length(v);
+    this.dust.mesh.position.copy(rig.camera.position);
+    this.dust.update(speed > 0 ? new THREE.Vector3(v.x, v.y, v.z).divideScalar(speed) : new THREE.Vector3(0, 0, 1), speed, state.warp.effective, dt);
+
+    this.cockpit.mapPane.visible = view.map;
+    if (view.map) {
+      this.map.update(frame.eph, frame.shipPosition, view.route, state.targetId, MAP_WINDOW.h, dt);
+      const { x, y, w, h } = MAP_WINDOW;
+      this.mapPicture.scissor.set(x, 800 - y - h, w, h);
+      this.mapPicture.scissorTest = true;
+      this.gl.setRenderTarget(this.mapPicture);
+      this.gl.clear();
+      this.gl.render(this.map.scene, this.map.camera);
+      this.gl.setRenderTarget(null);
+    }
+    this.sights.update(state, frame, (d) => this.project(d), camera.fov,
+      { labels: view.labels, external, stick: view.stick, bottom: external ? this.band.top - 8 : this.height });
+    this.band.update(external && view.band, view.aiming, view.over);
+
+    this.gl.info.autoReset = false;
+    this.gl.info.reset();
+    this.gl.clear();
+    this.gl.render(this.space, camera);
+    this.gl.clearDepth();
+    this.gl.render(this.outside, rig.camera);
+    if (!external) this.gl.render(this.sights.scene, this.sights.camera);
+    this.gl.clearDepth();
+    this.gl.render(this.near, rig.camera);
+    if (external && view.band) this.gl.render(this.sights.scene, this.sights.camera);
+    this.gl.render(this.band.scene, this.band.camera);
+  }
+
+  /** Draw calls and triangles of the last frame. */
+  get cost(): { calls: number; triangles: number } { const { calls, triangles } = this.gl.info.render; return { calls, triangles }; }
+
+  /** The part of a display under a point of the view, in pixels. */
+  pick(x: number, y: number): Hit | null {
+    return this.rig.mode === 'external' ? this.band.pick(x, y)
+      : this.cockpit.pick(this.rig.camera, (x / this.width) * 2 - 1, 1 - (y / this.height) * 2);
+  }
+  onBand(y: number): boolean { return this.rig.mode === 'external' && this.band.covers(y); }
+
+  /** The front thrusters burn just outside the side windows. */
+  private brakeGlow(thrust: number, external: boolean, seconds: number, dt: number): void {
+    this.retro += (Math.max(0, -thrust) - this.retro) * (1 - Math.exp(-dt * 7));
+    this.retroMount.visible = !external && this.retro > 0.01;
+    this.retroMount.position.copy(this.cockpit.group.position);
+    this.retroMount.quaternion.copy(this.cockpit.group.quaternion);
+    for (const f of this.retroGlow) f.material.opacity = Math.min(1, this.retro) * (0.6 + 0.05 * Math.sin(seconds * 61));
+  }
+
+  /** Where a direction appears on screen. Works for things behind the camera too. */
+  project(direction: Vec3): ScreenPoint {
+    const camera = this.spaceCamera;
+    const d = new THREE.Vector3(direction.x, direction.y, direction.z).applyQuaternion(camera.quaternion.clone().invert());
+    const f = this.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    const behind = d.z >= -1e-6;
+    const depth = Math.max(Math.abs(d.z), 1e-6);
+    const x = this.width / 2 + (d.x / depth) * f, y = this.height / 2 - (d.y / depth) * f;
+    return { x, y, behind, onScreen: !behind && x > 0 && x < this.width && y > 0 && y < this.height };
+  }
+
+  /** The outside camera must not sink into the hillside behind the ship. */
+  private keepAboveGround(state: GameState, frame: Snapshot): void {
+    const body = this.system.get(state.ship.refId);
+    const p = this.rig.camera.position;
+    const from = add(sub(frame.shipPosition, frame.eph.position[body.id]), vec(p.x * METRE, p.y * METRE, p.z * METRE));
+    const r = length(from);
+    if (!isSolid(body.id) || r > body.radius + HIGHEST) return;
+    const up = scale(from, 1 / r);
+    const short = groundRadius(body, up, this.system.orientation(body, frame.eph)) + 0.004 - r;
+    if (short > 0 && this.rig.mode === 'external') p.addScaledVector(new THREE.Vector3(up.x, up.y, up.z), short / METRE);
+  }
+
+  private castOnGround(state: GameState, frame: Snapshot): void {
+    const body = this.system.get(state.ship.refId);
+    const from = sub(frame.shipPosition, frame.eph.position[body.id]);
+    const r = length(from);
+    this.shade.visible = false;
+    if (!isSolid(body.id) || this.rig.mode !== 'external' || r > body.radius + HIGHEST) return;
+    const up = scale(from, 1 / r);
+    let drop = r - groundRadius(body, up, this.system.orientation(body, frame.eph));
+    const site = state.docked ?? (state.docking?.site ? state.docking.stationId : null);
+    if (site && site !== body.id) drop -= PAD;
+    if (drop > 0.07) return;
+    this.shade.visible = true;
+    const n = new THREE.Vector3(up.x, up.y, up.z);
+    this.shade.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+    this.shade.position.copy(n).multiplyScalar(-drop / METRE + 0.1);
+  }
+
+  private neighbours(body: CelestialBody): CelestialBody[] {
+    return body.kind === 'moon' ? [body.parent!] : body.children.filter((c) => c.kind === 'moon' && c.radius > 5);
+  }
+
+  /** How bright the air round the ship is, and what it leaves of the Sun's colour. */
+  private readonly air = { daylight: 0, sunlight: new THREE.Color() };
+  /** The same sums as `sunThrough` in airShader.ts, for things that the planet shaders do not light. */
+  private throughAir(state: GameState, frame: Snapshot, eye: Vec3): void {
+    this.air.daylight = 0;
+    this.air.sunlight.setRGB(1, 1, 1);
+    const under = this.views.find((v) => v.body.id === state.ship.refId), air = under?.body.def.atmosphere;
+    if (!under || !air || !under.shared.uInside.value.w) return;
+    const from = sub(eye, frame.eph.position[under.body.id]), r = length(from), up = dot(scale(from, 1 / r), normalize(scale(eye, -1)));
+    const high = Math.max(0, r / under.body.radius - 1), thick = Math.exp(-high / 0.006);
+    const column = (thick * 0.1 * air[3]) / (Math.max(up, 0) + 0.035), mean = (air[0] + air[1] + air[2]) / 3;
+    const [red, green, blue] = air.map((c) => Math.exp(-column * (c / mean) ** 2 * 1.15));
+    this.air.sunlight.setRGB(red, green, blue);
+    this.air.daylight = 0.97 * Math.min(1, air[3] * 3) * Math.min(1, thick * 1.6) * Math.max(0, Math.min(1, up * 5 + 0.7));
+  }
+
+  private light(state: GameState, frame: Snapshot, sunSeen: number, external: boolean, dt: number): void {
+    const toSun = normalize(scale(frame.shipPosition, -1));
+    const under = this.views.find((v) => v.body.id === state.ship.refId);
+    const sky = under ? under.shared.uInside.value.w * (under.body.def.atmosphere?.[3] ?? 0) : 0;
+    const day = under ? Math.max(0, Math.min(1, dot(normalize(sub(frame.shipPosition, frame.eph.position[under.body.id])), toSun) * 3 + 0.3)) : 0;
+    const glow = 1.5 * Math.min(1, sky * 1.6) * day;
+    this.skyLight[0].intensity = 0.35 + glow;
+    // Inside the cabin the walls keep out what does not come through the windows.
+    this.skyLight[1].intensity = external ? 0.5 + glow : 0.7;
+    this.fill.intensity = external ? 0.95 : 0.12;
+    this.sun.target.position.copy(external ? new THREE.Vector3() : this.cockpit.group.position);
+    this.sun.position.set(toSun.x * 40, toSun.y * 40, toSun.z * 40).add(this.sun.target.position);
+    // Shadows of the window frames need a finer grid than shadows of the whole ship.
+    const reach = external ? 21 : 2.1, { camera } = this.sun.shadow;
+    if (camera.right !== reach) {
+      Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+      camera.updateProjectionMatrix();
+      this.sun.shadow.normalBias = external ? 0.05 : 0.006;
+    }
+    this.sun.intensity = 4.6 * sunSeen;
+    this.sun.color.set(0xfff1de).multiply(this.air.sunlight);
+    this.stationSun.color.copy(this.sun.color);
+    const near = this.stations.reduce((a, b) => (b.distance < a.distance ? b : a));
+    this.stationSun.castShadow = near.distance < 12;
+    this.stationSun.target.position.copy(near.distance < 40 ? near.group.position : new THREE.Vector3());
+    this.stationSun.position.set(toSun.x, toSun.y, toSun.z).multiplyScalar(0.7).add(this.stationSun.target.position);
+    this.stationSun.intensity = 3.4 * sunSeen;
+    // Light reflected from the nearest body fills the ship's shaded side.
+    let ref = this.system.get(state.ship.refId);
+    if (ref.isStation) ref = ref.parent!;
+    const to = sub(frame.eph.position[ref.id], frame.shipPosition);
+    const d = length(to);
+    const dir = scale(to, 1 / d);
+    const phase = Math.max(0, 0.5 - 0.5 * dot(dir, toSun));
+    this.planetshine.position.set(dir.x * 40, dir.y * 40, dir.z * 40);
+    this.planetshine.color.set(ref.def.color);
+    if (ref.kind === 'star') this.planetshine.intensity = 0;
+    else this.planetshine.intensity = external ? Math.min(1.2, 5 * phase * (ref.radius / d) ** 2) : 0;
+    if (external) return;
+    // In the cabin this light comes through the windows, so the cabin's own materials work it out.
+    this.cockpit.shine({
+      sun: new THREE.Vector3(toSun.x, toSun.y, toSun.z), sunSeen,
+      world: new THREE.Vector3(dir.x, dir.y, dir.z), worldSize: ref.kind === 'star' ? 0 : Math.asin(Math.min(0.97, ref.radius / d)),
+      worldLight: new THREE.Color(ref.def.color).multiplyScalar(ref.kind === 'star' ? 0 : 0.9 * phase),
+      sky: new THREE.Color(...(under?.body.def.atmosphere?.slice(0, 3) as [number, number, number] ?? [0, 0, 0])).multiplyScalar(0.9 * Math.min(1, sky * 1.6) * day).addScalar(0.012),
+    }, this.rig.camera.position, dt);
+  }
+
+  private sunVisibility(eye: Vec3, frame: Snapshot): number {
+    const d = length(eye);
+    const toSun = scale(eye, -1 / d);
+    const sunAngle = this.system.sun.radius / d;
+    let seen = 1;
+    for (const { body } of this.views) {
+      const to = sub(frame.eph.position[body.id], eye);
+      const along = dot(to, toSun);
+      if (along <= 0 || along > d) continue;
+      const gap = length(addScaled(to, toSun, -along)) / along;
+      const angle = Math.asin(Math.min(1, body.radius / length(to)));
+      const edge = (gap - (angle - sunAngle)) / (2 * sunAngle);
+      seen = Math.min(seen, Math.max(0, Math.min(1, edge)) + (angle < sunAngle ? 1 - (angle / sunAngle) ** 2 : 0));
+    }
+    return Math.min(1, seen) * (seen > 0 ? this.overHills(eye, frame, toSun, sunAngle) : 1);
+  }
+
+
+  /** Share of the Sun that shows over the hills, for a ship close to the ground. */
+  private overHills(eye: Vec3, frame: Snapshot, toSun: Vec3, sunAngle: number): number {
+    const body = this.ground.world;
+    if (!body) return 1;
+    const turn = this.system.orientation(body, frame.eph), from = sub(eye, frame.eph.position[body.id]);
+    let least = 1;
+    for (let t = 0.03; t < 40; t *= 1.22) {
+      const p = addScaled(from, toSun, t), r = length(p), high = r - body.radius;
+      if (high > HIGHEST) break;
+      least = Math.min(least, (r - groundRadius(body, scale(p, 1 / r), turn)) / (t * 2 * sunAngle) + 0.5);
+      if (least <= 0) return 0;
+    }
+    return least;
+  }
+
+  /** Trade resolution for frame rate when the GPU cannot keep up, and win it back later. */
+  private watchFrameTime(dt: number): void {
+    if (dt > 0.25) return; // the tab was hidden
+    if (dt > 1 / 45) { this.slow += dt; this.fast = 0; } else if (dt < 1 / 57) { this.fast += dt; this.slow = Math.max(0, this.slow - dt); }
+    if (this.slow > 1.5 && this.quality > 0.62) { this.quality = Math.max(0.62, this.quality - 0.15); this.slow = 0; this.resize(); }
+    if (this.fast > 20 && this.quality < 1) { this.quality = Math.min(1, this.quality + 0.15); this.fast = 0; this.resize(); }
+  }
+}
+
+const nextFrame = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });

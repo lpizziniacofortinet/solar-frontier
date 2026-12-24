@@ -1,0 +1,113 @@
+import { type ShipState, createShip } from '../sim/Spacecraft';
+import type { MarketImpacts } from '../sim/Economy';
+import type { Cargo } from '../sim/Inventory';
+import { type MissionState, createMissions } from '../sim/Missions';
+import type { Quat, Vec3 } from '../sim/math';
+
+export type AutopilotPhase = 'align' | 'burn' | 'brake' | 'turn';
+
+export interface AutopilotState {
+  phase: AutopilotPhase;
+  /** Detour around a body that blocks the direct line, relative to that body. */
+  waypoint: { bodyId: string; offset: Vec3 } | null;
+}
+
+export interface DockingState {
+  /** The station or port; or the world itself, for a landing in open country. */
+  stationId: string;
+  /** Where to touch down, in the world's own axes. Not used in orbit. */
+  site?: Vec3;
+  phase: 'gate' | 'final' | 'launch';
+  /** Engage the autopilot once clear of the station. */
+  thenAutopilot: boolean;
+}
+
+export interface TradeRecord {
+  time: number;
+  stationId: string;
+  commodity: string;
+  /** Positive when bought, negative when sold. */
+  tonnes: number;
+  credits: number;
+  /** Gain over the price paid, for sales. */
+  profit: number;
+}
+
+/** The pilot's stick and throttle for one tick, each axis from -1 to 1. */
+export interface ControlInput {
+  thrust: number;
+  pitch: number;
+  yaw: number;
+  roll: number;
+  boost: boolean;
+}
+
+export const neutralControls = (): ControlInput =>
+  ({ thrust: 0, pitch: 0, yaw: 0, roll: 0, boost: false });
+
+export interface GameEvent { text: string; level: 'info' | 'good' | 'warn' }
+
+/** Everything that defines a game in progress. Plain data, so it saves as JSON. */
+export interface GameState {
+  /** Seconds since J2000. */
+  time: number;
+  ship: ShipState;
+  targetId: string | null;
+  autopilot: AutopilotState | null;
+  docking: DockingState | null;
+  /** Station the ship is berthed at. */
+  docked: string | null;
+  /** Set while the ship stands on the ground, at a port or anywhere else. Place and attitude in the world's own axes. */
+  landed: { bodyId: string; position: Vec3; attitude: Quat } | null;
+  credits: number;
+  cargo: Cargo;
+  market: MarketImpacts;
+  /** Running trading profit and the latest trades, newest first. */
+  ledger: { profit: number; trades: TradeRecord[] };
+  cruise: boolean;
+  /** Flight assist: holds position, follows the nose and cancels gravity. */
+  assist: boolean;
+  /** Set by the stop key until the ship is at rest. */
+  stopping: boolean;
+  warp: { requested: number; effective: number; reason: string };
+  /** First-flight guide steps already done. */
+  guide: { target: boolean; autopilot: boolean; warp: boolean; arrived: boolean; docked: boolean; bought: boolean; sold: boolean;
+    job: boolean; jobDone: boolean; scanned: boolean; upgraded: boolean };
+  missions: MissionState;
+  /** 0 to 100. Better-paid jobs go to pilots with a name. */
+  reputation: number;
+  /** Scan under way, with progress from 0 to 1. */
+  scan: { bodyId: string; progress: number } | null;
+  /** Bodies scanned, with what the data is worth until it is sold. */
+  surveys: Record<string, { time: number; value: number; sold: boolean }>;
+  /** Set while the flight computer puts the ship into a circular orbit. */
+  circling: boolean;
+  /** Bodies the ship has been close to. */
+  visited: string[];
+}
+
+export const createState = (time: number): GameState => ({
+  time,
+  ship: createShip(),
+  targetId: null,
+  autopilot: null,
+  docking: null,
+  docked: null,
+  landed: null,
+  credits: 1000,
+  cargo: {},
+  market: {},
+  ledger: { profit: 0, trades: [] },
+  cruise: false,
+  assist: true,
+  stopping: false,
+  warp: { requested: 1, effective: 1, reason: '' },
+  guide: { target: false, autopilot: false, warp: false, arrived: false, docked: false, bought: false, sold: false,
+    job: false, jobDone: false, scanned: false, upgraded: false },
+  missions: createMissions(),
+  reputation: 0,
+  scan: null,
+  surveys: {},
+  circling: false,
+  visited: ['earth'],
+});

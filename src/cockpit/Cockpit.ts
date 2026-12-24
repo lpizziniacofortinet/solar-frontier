@@ -1,0 +1,109 @@
+import * as THREE from 'three';
+import type { ShipState } from '../sim/Spacecraft';
+import { LOOK } from './config';
+import type { CabinLight, SunPatch } from './CabinLight';
+import { buildCockpit } from './CockpitGeometry';
+import { type CabinUniforms, CockpitMaterials } from './CockpitMaterials';
+import { type Display, type Displays, type Spot, createDisplays } from './CockpitScreens';
+
+/** What shines into the cabin. Directions are in the world's axes, colours are linear light. */
+export interface Surroundings {
+  sun: THREE.Vector3; sunSeen: number;
+  /** Direction of the nearest world, its apparent radius in radians, and how brightly it shines. */
+  world: THREE.Vector3; worldSize: number; worldLight: THREE.Color;
+  sky: THREE.Color;
+}
+
+export interface Hit { display: Display; spot: Spot }
+
+/** The cabin as one object: solid parts, six live displays, window glass, moving controls and lamps. */
+export class Cockpit {
+  readonly group = new THREE.Group();
+  readonly displays: Displays = createDisplays();
+  private readonly surfaces: THREE.Mesh[] = [];
+  private readonly throttle: THREE.Group;
+  private readonly stick: THREE.Group;
+  /** Light from the screens on the pilot's side of the dashboard, and the reading lamps overhead. */
+  private readonly screenLight = new THREE.PointLight(LOOK.cyanLight, LOOK.cabinLight, 2.6, 1.5);
+  private readonly lampLight = new THREE.PointLight(LOOK.amberLight, LOOK.lampLight, 2.8, 1.5);
+  private readonly ray = new THREE.Raycaster();
+  private readonly needles: { fuel: THREE.Mesh; thrust: THREE.Mesh };
+  private readonly cabin: CabinLight;
+  private readonly uniforms: CabinUniforms;
+  private patch: SunPatch = { share: 0, at: new THREE.Vector3() };
+  private readonly patchSun = new THREE.Vector3();
+  private lever = 0;
+  private readonly tilt = new THREE.Vector2();
+  /** The lower console shows the 3D map behind its glass while the map page is open. */
+  readonly mapPane: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+
+  constructor(gl: THREE.WebGLRenderer) {
+    const materials = new CockpitMaterials(gl);
+    const parts = buildCockpit(materials);
+    this.group.add(...parts.solid, parts.glass, parts.throttle, parts.stick, parts.needles.fuel, parts.needles.thrust, this.screenLight, this.lampLight);
+    this.needles = parts.needles;
+    this.cabin = parts.light;
+    this.uniforms = materials.light;
+    const cover = materials.cover();
+    this.throttle = parts.throttle;
+    this.stick = parts.stick;
+    for (const [name, display] of Object.entries(this.displays) as [keyof Displays, Display][]) {
+      const mesh = new THREE.Mesh(parts.screens[name], materials.screen(display.texture));
+      mesh.name = name;
+      mesh.receiveShadow = true;
+      this.surfaces.push(mesh);
+      this.group.add(mesh);
+      if (name !== 'keys') { const pane = new THREE.Mesh(parts.screens[name], cover); pane.renderOrder = 2; this.group.add(pane); }
+    }
+    this.mapPane = new THREE.Mesh(parts.screens.console, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.CustomBlending,
+      // Drawn where the page left its canvas empty.
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthWrite: false, depthFunc: THREE.LessEqualDepth }));
+    this.mapPane.visible = false;
+    this.mapPane.renderOrder = 1;
+    this.group.add(this.mapPane);
+    // Above the eye, so that its reflection in the displays misses the pilot.
+    this.screenLight.position.set(0, 0.12, -0.3);
+    this.lampLight.position.set(0, 0.4, -0.3);
+  }
+
+  /** Move the throttle and the stick with what the ship is really doing. */
+  update(ship: ShipState, dt: number): void {
+    const ease = 1 - Math.exp(-dt * 9);
+    this.lever += (Math.max(-1, Math.min(1.4, ship.thrust)) - this.lever) * ease;
+    this.throttle.rotation.x = -this.lever * 0.5;
+    this.needles.fuel.rotation.z = (1.25 - 1.5 * Math.max(0, Math.min(1, ship.fuel / 100)) * (5 / 3)) * Math.PI;
+    this.needles.thrust.rotation.z = (1.25 - 1.5 * Math.min(1, Math.abs(this.lever)) * (5 / 3)) * Math.PI;
+    const w = ship.angularVelocity;
+    this.tilt.x += (Math.max(-1, Math.min(1, w.x / 0.9)) - this.tilt.x) * ease;
+    this.tilt.y += (Math.max(-1, Math.min(1, w.z / 1.6 + w.y / 0.75)) - this.tilt.y) * ease;
+    this.stick.rotation.set(this.tilt.x * 0.3, 0, this.tilt.y * 0.3);
+  }
+
+  /** Bring in the light of the Sun, the sky and the nearest world. */
+  shine(around: Surroundings, eye: THREE.Vector3, dt: number): void {
+    const u = this.uniforms, turn = this.group.quaternion.clone().invert();
+    u.uToCabin.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(turn));
+    u.uEye.value.copy(eye).sub(this.group.position).applyQuaternion(turn);
+    u.uSun.value.copy(around.sun).applyQuaternion(turn);
+    u.uSunSeen.value = around.sunSeen;
+    const world = around.world.clone().applyQuaternion(turn);
+    u.uWorld.value.set(world.x, world.y, world.z, Math.cos(around.worldSize));
+    u.uWorldLight.value.set(around.worldLight.r, around.worldLight.g, around.worldLight.b);
+    u.uSky.value.set(around.sky.r, around.sky.g, around.sky.b);
+    // The sunlit patch moves only when the ship turns.
+    if (this.patchSun.distanceToSquared(u.uSun.value) > 1e-4) { this.patchSun.copy(u.uSun.value); this.patch = this.cabin.patch(u.uSun.value); }
+    const ease = 1 - Math.exp(-dt * 10), power = Math.min(1, this.patch.share * 9) * LOOK.sunBounce * around.sunSeen;
+    u.uPatch.value.lerp(this.patch.at, ease);
+    u.uPatchLight.value.lerp(new THREE.Vector3(1, 0.9, 0.76).multiplyScalar(power), ease);
+  }
+
+  /** What the ray through a point of the view (-1 to 1 on each axis) touches. */
+  pick(camera: THREE.Camera, x: number, y: number): Hit | null {
+    this.ray.setFromCamera(new THREE.Vector2(x, y), camera);
+    const [first] = this.ray.intersectObjects(this.surfaces, false);
+    if (!first?.uv) return null;
+    const display = this.displays[first.object.name as keyof Displays];
+    const spot = display.at(first.uv.x, first.uv.y);
+    return spot && { display, spot };
+  }
+}

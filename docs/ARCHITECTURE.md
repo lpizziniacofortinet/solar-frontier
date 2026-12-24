@@ -1,0 +1,130 @@
+# Architecture
+
+## Principles
+
+- **The simulation knows nothing about drawing.** `src/sim` imports neither Three.js nor the
+  DOM. The tests run it directly in Node.
+- **One state object.** `GameState` is plain data and holds a whole game. `Simulation` is the
+  only code that changes it, through command methods (`setTarget`, `toggleAutopilot`, `stop`)
+  and `tick()`. The interface reads state and calls commands.
+- **Fixed ticks, smooth frames.** Physics runs at exactly 60 ticks a second. Each drawn frame
+  blends the last two ticks, so motion is smooth on any display.
+
+## Modules
+
+The brief's module names, and where each one lives:
+
+| Module | File |
+| --- | --- |
+| Engine | `core/Engine.ts` |
+| Renderer | `render/Renderer.ts`, with `BodyView`, `PlanetBaker`, `SkyView`, `OrbitLines`, `ShipView`, `CameraRig`, `MapView`; `grain`, `plating` and `RockView` for surfaces |
+| SolarSystem, CelestialBody, OrbitalMechanics | `sim/` |
+| Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts` |
+| CabinLight, CockpitGeometry, CockpitMaterials, CockpitScreens, CockpitHUD, CockpitCamera | `cockpit/`, put together in `Cockpit.ts` |
+| Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
+| Marks on the windshield, instruments in the outside view | `render/SightView.ts`, `render/InstrumentBand.ts` |
+| Title, help and settings | `ui/Menu.ts` |
+| SaveSystem | `core/SaveSystem.ts` |
+| Stations | `sim/Stations.ts` (docking computer), `render/StationView.ts`, `cockpit/pages/TradePage.ts` |
+| Economy, Inventory | `sim/Economy.ts`, `sim/Inventory.ts` |
+| Missions | `sim/Missions.ts` (job boards), `cockpit/pages/MissionsPage.ts`, `ui/missionText.ts` |
+
+## One frame
+
+```
+Engine.advance
+  Input.read              keyboard and mouse to ControlInput
+  Simulation.tick  x n    fixed 1/60 s: time limit, attitude, 1 to 64 integration steps
+  Simulation.snapshot     blend the last two ticks
+  CockpitHUD.update       repaint the displays whose contents changed
+  Renderer.draw           1. the 3D map, to a texture, while its page is open
+                          2. space, in km, camera at the origin
+                          3. dust, then the sighting marks
+                          4. the cabin round the pilot, or the ship from outside, in metres
+                          5. aiming ring, or the instruments under the outside view
+  Engine.point            find what the pointer is on, by a ray into the cabin
+```
+
+## Performance targets
+
+| Measure | Target |
+| --- | --- |
+| Frame rate | 60 fps at 1920×1080 on a mid-range desktop GPU |
+| Simulation | under 2 ms a frame at any time setting |
+| Draw calls | under 100 a frame |
+| Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
+| Texture memory | under 150 MB |
+| Download | under 350 kB compressed, with no image files |
+
+How the design serves them:
+
+- Planet surfaces are drawn once at start-up into textures by the GPU, then sampled.
+- Bodies and stations too small to see are skipped.
+- There are no post-processing passes. The Sun's glow is one quad and atmospheres are one
+  shell each with eight samples.
+- The ship has a shadow map, and so does a station within 12 km. Eclipses, moon shadows and ring shadows are calculated.
+- If frames stay slow, the renderer lowers its resolution in steps to about 60%, which keeps the screens readable, and raises it again later.
+
+## Cockpit
+
+- **One place for the look.** `cockpit/config.ts` holds colours, light, field of view and the layout of panels and windows.
+- **Geometry** is built once from chamfered blocks, plates, rods and pipes, and joined by finish, so the whole cabin with its few
+  hundred switches is about ten draw calls. Only the throttle and stick move, and they follow the real thrust and turn rate.
+- **Finishes** are standard materials with shader code added in `CockpitMaterials`: worn paint, brushed metal, quilting and lettering
+  are calculated from the position in the cabin, so there are no image files.
+- **Light** (`CabinLight`). At start-up the cabin is cut into small cubes, and each vertex learns how closed in it is and which way
+  it sees a window. In flight the game finds the sunlit patch on the cabin floor and walls, and lets it light the rest.
+- **A display** is a canvas with a texture. `CockpitHUD` and the pages describe their contents from `GameState` with a `Painter`, which
+  only collects steps. `Display.paint` compares them with the last ones and repaints and uploads only when they differ.
+- **Presses.** A page marks areas with `Painter.spot`. A ray from the eye finds the display and the texture coordinate, and so the spot.
+- **The cabin turns with the ship and the head turns inside it** (`CockpitCamera`). Sunlight is the same light as outside, with
+  a finer shadow map, so shadows of the window frames move over the console as the ship turns.
+- The outside view shows the same displays along its foot. Opening a page takes the pilot back to the seat.
+- `render/AsteroidView.ts` is scenery only: a band of points, and rocks near the ship inside the belt. They cannot be hit.
+
+## Worlds and surroundings
+
+- `PlanetBaker` paints each world once. `render/grain.ts` is one small cube of noise that adds finer detail as the camera gets near.
+- `render/airShader.ts` works out how much sunlight of each colour is left after its path through the air. Sunsets, the
+  tint on clouds and ground, and the light in the cabin all come from it.
+- `render/RockView.ts` scatters stones in three sizes round a low camera. They are scenery: the ship cannot hit them.
+- `render/plating.ts` is one sheet of hull plates, shared by the ship, the stations and the ports.
+
+## Stations and trading
+
+- **A station is a celestial body** of kind `station`: tiny, with no gravity and an orbit of its own.
+  Ephemeris, reference frames, autopilot, map and navigation list all work on it unchanged.
+- **Docking** is a state (`GameState.docking`) that the docking computer flies: to the gate, then
+  in, or out again on launch. `GameState.docked` holds the ship at its berth.
+- **All money moves through `Simulation`**: `buy`, `sell` and `service` check stock, demand, space and
+  credits themselves, so the interface cannot make an invalid trade.
+
+## Missions, upgrades and scanning
+
+- **Job boards are calculated, like prices.** `offersAt(system, station, time)` always gives the same jobs for
+  the same place and date, so nothing about them is saved except which ones were taken. Each of the eight
+  places on a board changes on its own schedule. Time limits come from the autopilot's own travel time.
+- **A job under way** is an `ActiveMission` in `GameState.missions`. `Simulation` moves it on when the ship docks,
+  scans or passes a world, and ends it at its deadline. Freight and passengers use the same hold as goods.
+- **Upgrades** are levels in `ShipState.upgrades`. `specOf(ship)` returns the ship's figures with them applied, and
+  is the only way the rest of the code reads those figures. To add one, add it to `data/upgrades.ts`.
+- **Scans** run on real time with the nose held on the body. `data/surveys.ts` holds the findings and their value.
+
+## Ground
+
+- **The land is a function, not a file.** `sim/Terrain.ts` gives the height of the ground anywhere, for collisions and
+  landing. `render/terrainShader.ts` is the same function for the graphics card. Change both together.
+- `data/terrain.ts` lists the worlds with solid ground. A world that is missing there cannot be landed on.
+- `render/GroundView.ts` draws nine nested grids round the camera, each twice as coarse as the last. The usual globe
+  leaves that area out. `render/airShader.ts` draws sky and haze from inside the air.
+- **Ports** are bodies of kind `port` in `data/stations.ts` with a latitude and longitude. They are never the ship's
+  frame of reference; the world they stand on is. The game levels the ground round them.
+- `sim/Surface.ts` holds the turning ground frame, instruments and ground avoidance; `sim/Landing.ts` the landing computer.
+- `GameState.landed` keeps the ship's place in the world's own axes, so it stays put at any time setting.
+
+## What could come next
+
+Other ships to buy (each is one more `SpacecraftSpec`), and combat.
+
+When `GameState` changes shape, raise `SAVE_VERSION` and convert old saves in `parse()`. New
+fields with defaults need nothing: `parse()` fills them in.

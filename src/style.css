@@ -1,0 +1,46 @@
+:root {
+  color-scheme: dark;
+  --void: #05080b; --panel: #0c1418; --raised: #142127; --line: #26414a;
+  --text: #d3e0e2; --quiet: #8ea6ac;
+  --cyan: #6fd9e4; --amber: #ffb547; --green: #82e09a; --red: #ff7a63;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--void); color: var(--text); }
+body { font: 14px/1.45 'B612 Mono', ui-monospace, Menlo, Consolas, monospace; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: 0; touch-action: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+h1, h2, h3, p, dl, dd, ol { margin: 0; }
+h2 { font-size: 14px; font-weight: 700; }
+button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 3px; padding: 7px 12px; cursor: pointer; pointer-events: auto; }
+button:hover { border-color: var(--cyan); }
+button:disabled { color: var(--quiet); cursor: default; border-color: var(--line); }
+button.primary { background: var(--amber); border-color: var(--amber); color: #1d1200; font-weight: 700; }
+button.primary:hover { background: #ffc76f; }
+button.primary:disabled { background: var(--raised); color: var(--quiet); border-color: var(--line); }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+kbd { font: inherit; color: var(--amber); margin-right: 7px; }
+
+.loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 86vw); text-align: center; }
+.loading .bar { height: 4px; margin-top: 14px; background: var(--raised); }
+.loading i { display: block; height: 100%; background: var(--cyan); transform: scaleX(0); transform-origin: left; }
+
+/* Everything in flight is drawn in the cockpit. This line only speaks to screen readers. */
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Title, help and pause */
+.menu { position: absolute; inset: 0; pointer-events: auto; overflow-y: auto; display: grid; align-content: space-between; gap: 32px; padding: 8vh max(24px, calc(50vw - 600px)) 40px; background: linear-gradient(#05080b66, #05080b00 40%, #05080bd9 70%); }
+.menu.paused { background: #05080bdb; }
+.menu h1 { font-size: clamp(36px, 5vw, 64px); line-height: 1.05; font-weight: 400; letter-spacing: -.02em; color: #f2f6f4; }
+.intro p { max-width: 46ch; font-size: 16px; margin-top: 14px; }
+.intro .buttons { margin-top: 24px; } .intro button { font-size: 16px; padding: 11px 20px; }
+.help { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px 32px; }
+.help h2 { color: var(--cyan); padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.help dl { display: grid; gap: 3px; }
+.help dl div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; }
+.help dt { color: var(--amber); white-space: pre; }
+.help dd { font-size: 13px; }
+.options label { display: flex; align-items: center; gap: 9px; padding: 3px 0; font-size: 13px; cursor: pointer; }
+.options input { accent-color: var(--cyan); } .options .range { flex-wrap: wrap; } .options .range input { width: 100%; }
+
+@media (max-width: 1100px) { .menu { background: #05080b99; } }

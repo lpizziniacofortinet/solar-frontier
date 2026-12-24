@@ -1,0 +1,224 @@
+import * as THREE from 'three';
+import { BRIGHT_STARS } from '../data/stars';
+import { type Vec3, length, scale } from '../sim/math';
+import { equatorialToSim } from '../sim/OrbitalMechanics';
+import { NOISE, UV_TO_DIR } from './glsl';
+
+const STAR_COUNT = 16000;
+
+/** Stars, the Milky Way and the Sun. The sky has no position, only direction. */
+export class SkyView {
+  readonly group = new THREE.Group();
+  private readonly stars: THREE.ShaderMaterial;
+  private readonly sunDisc: THREE.Mesh;
+  /** Sunlit dust in the plane of the planets. It shows at a glance which way the ecliptic lies. */
+  private readonly zodiac: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  private readonly glow: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+
+  constructor(renderer: THREE.WebGLRenderer, private readonly sunRadius: number) {
+    this.stars = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 1 }, uDim: { value: 1 } },
+      vertexShader: /* glsl */ `
+        attribute vec4 star; varying vec3 vColor; uniform float uScale, uDim;
+        void main() {
+          vColor = color * min(star.w, 1.0) * uDim;
+          gl_PointSize = max(1.0, star.x * uScale);
+          vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+          gl_Position = p.xyww;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          gl_FragColor = vec4(vColor * (exp(-d * d * 7.0) * 1.25) * smoothstep(1.0, 0.7, d), 1.0);
+          #include <colorspace_fragment>
+        }`,
+      // Not marked transparent, so that three.js draws the stars before the planets.
+      vertexColors: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false,
+    });
+    const points = new THREE.Points(makeStars(), this.stars);
+    points.renderOrder = -9;
+    points.frustumCulled = false;
+
+    const band = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: bakeMilkyWay(renderer) }, uDim: this.stars.uniforms.uDim },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
+      fragmentShader: `varying vec2 vUv; uniform sampler2D uMap; uniform float uDim; void main() { gl_FragColor = vec4(texture2D(uMap, vUv).rgb * uDim, 1.0); }`,
+      side: THREE.BackSide, depthTest: false, depthWrite: false,
+    }));
+    band.renderOrder = -10;
+    band.frustumCulled = false;
+
+    this.zodiac = new THREE.Mesh(band.geometry, new THREE.ShaderMaterial({
+      uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) }, uStrength: { value: 1 } },
+      vertexShader: 'varying vec3 vDir; void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }',
+      fragmentShader: /* glsl */ `
+        varying vec3 vDir; uniform vec3 uSun; uniform float uStrength;
+        void main() {
+          vec3 d = normalize(vDir);
+          float away = acos(clamp(dot(d, uSun), -1.0, 1.0));
+          float spread = 0.10 + 0.16 * away;
+          float glow = exp(-pow(d.y / spread, 2.0)) * (0.30 * exp(-away * 2.6) + 0.030 * exp(-away * 0.7));
+          // The faint return opposite the Sun, where dust is lit full on.
+          glow += 0.014 * exp(-pow((3.14159 - away) * 3.0, 2.0));
+          gl_FragColor = vec4(vec3(1.0, 0.86, 0.68) * glow * uStrength, 1.0);
+        }`,
+      side: THREE.BackSide, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false,
+    }));
+    this.zodiac.renderOrder = -8;
+    this.zodiac.frustumCulled = false;
+
+    this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
+      uniforms: { uTint: this.tint },
+      vertexShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        varying float vFacing;
+        void main() {
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vFacing = dot(normalize(mat3(modelMatrix) * normal), normalize(-world.xyz));
+          gl_Position = projectionMatrix * viewMatrix * world;
+          #include <logdepthbuf_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        varying float vFacing; uniform vec3 uTint;
+        void main() {
+          #include <logdepthbuf_fragment>
+          float limb = pow(max(vFacing, 0.0), 0.45);
+          gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.97, 0.9), limb) * mix(uTint, vec3(1.0), 0.15), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.sunDisc.frustumCulled = false;
+
+    // A billboard that faces the camera; its size follows the Sun's apparent size.
+    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uTint: this.tint },
+      vertexShader: /* glsl */ `
+        varying vec2 vP; uniform vec3 uCentre; uniform float uSize;
+        void main() {
+          vP = position.xy;
+          vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * uCentre + vec3(position.xy * uSize, 0.0), 1.0);
+          gl_Position = p.xyww;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vP; uniform float uDisc, uSeen; uniform vec3 uTint;
+        void main() {
+          float r = length(vP);
+          float edge = smoothstep(1.0, 0.3, r);
+          float x = max(r / uDisc, 1.0);
+          float corona = 0.72 / (x * x) + 0.11 / x;
+          float a = atan(vP.y, vP.x);
+          float rays = pow(abs(sin(a * 3.0 + 0.4)), 40.0) * 0.16 / x;
+          gl_FragColor = vec4(uTint * vec3(1.0, 0.80, 0.55) * (corona + rays) * edge * uSeen, 1.0);
+          #include <colorspace_fragment>
+        }`,
+      blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,
+    }));
+    this.glow.renderOrder = 5;
+    this.glow.frustumCulled = false;
+    this.group.add(band, points, this.zodiac, this.sunDisc, this.glow);
+  }
+
+  private readonly tint = { value: new THREE.Color(1, 1, 1) };
+
+  /** `sunSeen` is the fraction of the Sun's disc that no body covers. `daylight`, 0 to 1, drowns the stars, and `sunlight` is what the air leaves of the Sun's colour. */
+  update(camera: Vec3, sunSeen: number, pixelRatio: number, daylight: number, sunlight: THREE.Color): void {
+    this.stars.uniforms.uDim.value = 1 - daylight;
+    this.tint.value.copy(sunlight);
+    const d = length(camera);
+    this.sunDisc.position.set(-camera.x, -camera.y, -camera.z);
+    const dir = scale(camera, -1 / d);
+    // The Sun is always a disc, never just another star, even from Neptune.
+    const angular = Math.hypot(this.sunRadius / d, 0.006);
+    this.sunDisc.scale.setScalar(angular * d);
+    const size = Math.max(0.42, angular * 9);
+    this.zodiac.material.uniforms.uSun.value.set(dir.x, dir.y, dir.z);
+    this.zodiac.material.uniforms.uStrength.value = (0.5 + 0.5 * Math.min(1, 1.5e6 / d)) * (1 - daylight);
+    const u = this.glow.material.uniforms;
+    u.uCentre.value.set(dir.x, dir.y, dir.z);
+    u.uSize.value = size;
+    u.uDisc.value = angular / size;
+    u.uSeen.value = sunSeen;
+    this.stars.uniforms.uScale.value = pixelRatio;
+  }
+}
+
+function makeStars(): THREE.BufferGeometry {
+  let seed = 12345;
+  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const position: number[] = [], color: number[] = [], star: number[] = [];
+  const push = (dir: Vec3, magnitude: number, bv: number) => {
+    position.push(dir.x, dir.y, dir.z);
+    const warm = Math.min(1, Math.max(0, (bv + 0.2) / 1.8));
+    color.push(0.75 + 0.25 * Math.min(1, warm * 2), 0.86 + 0.08 * Math.sin(warm * 3) - 0.18 * warm, 1.0 - 0.5 * warm);
+    const flux = Math.pow(10, -0.4 * (magnitude - 1.6));
+    star.push(1.5 + 2.3 * Math.pow(flux, 0.42), 0, 0, 0.2 + 0.95 * Math.pow(flux, 0.45));
+  };
+  for (const [ra, dec, mag, bv] of BRIGHT_STARS) push(equatorialToSim(ra * 15, dec), mag, bv);
+  const pole = equatorialToSim(192.86, 27.13);
+  while (position.length < STAR_COUNT * 3) {
+    const y = random() * 2 - 1, a = random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+    const dir = { x: r * Math.cos(a), y, z: r * Math.sin(a) };
+    const b = dir.x * pole.x + dir.y * pole.y + dir.z * pole.z;
+    // Faint stars crowd towards the galactic plane.
+    if (random() > 0.22 + 0.78 * Math.exp(-b * b * 18)) continue;
+    push(dir, 6.9 + Math.log10(random() + 1e-4) * 2.1, random() ** 1.4 * 1.9 - 0.3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  g.setAttribute('star', new THREE.Float32BufferAttribute(star, 4));
+  return g;
+}
+
+function bakeMilkyWay(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pole = equatorialToSim(192.86, 27.13), centre = equatorialToSim(266.4, -28.94);
+  const target = new THREE.WebGLRenderTarget(4096, 2048, { depthBuffer: false, wrapS: THREE.RepeatWrapping });
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uPole: { value: new THREE.Vector3(pole.x, pole.y, pole.z) }, uCore: { value: new THREE.Vector3(centre.x, centre.y, centre.z) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */ `
+      precision highp float; precision highp int;
+      varying vec2 vUv; uniform vec3 uPole, uCore;
+      ${NOISE}
+      ${UV_TO_DIR}
+      void main() {
+        vec3 p = uvToDir(vUv);
+        float n = fbm(p * 3.0, 5), core = max(dot(p, uCore), 0.0);
+        float b = dot(p, uPole) + (n - 0.5) * 0.07;
+        float width = 0.10 + 0.12 * core * core * core;
+        float band = exp(-pow(b / width, 2.0));
+        // Unresolved stars, brightest towards the core and thinning out, in soft clouds.
+        float clouds = 0.55 + 0.75 * smoothstep(0.35, 0.72, fbm(p * 9.0 + n * 2.0, 8));
+        float glow = band * (0.22 + 0.85 * pow(core, 1.8)) * clouds;
+        // Lanes of dust along the middle, with fine threads that branch off them.
+        vec3 bend = vec3(fbm(p * 6.0, 5), fbm(p * 6.0 + 5.0, 5), fbm(p * 6.0 + 9.0, 5)) - 0.5;
+        float threads = ridged(p * 13.0 + bend * 4.0, 8), mass = fbm(p * 5.5 + bend + 20.0, 8);
+        float lane = smoothstep(0.42, 0.60, mass * 0.7 + threads * 0.3) * exp(-pow((b + 0.010) / 0.060, 2.0));
+        float wisps = smoothstep(0.62, 0.86, threads) * smoothstep(0.42, 0.60, mass) * exp(-pow(b / 0.13, 2.0));
+        glow *= (1.0 - 0.88 * lane) * (1.0 - 0.45 * wisps);
+        // Star dust too fine to be points.
+        glow *= 0.86 + 0.5 * pow(hash(ivec3(gl_FragCoord.xy, 3)), 9.0) * band;
+        vec3 c = mix(vec3(0.13, 0.15, 0.20), vec3(0.33, 0.28, 0.22), smoothstep(0.1, 0.95, core)) * glow * 0.42;
+        float ember = smoothstep(0.70, 0.86, fbm(p * 7.0 + 70.0, 7)) * exp(-pow(b / 0.10, 2.0));
+        c += vec3(0.075, 0.018, 0.026) * ember;
+        c += vec3(0.007, 0.009, 0.015);
+        // A little grain hides banding in the dark gradient.
+        gl_FragColor = vec4(c + (hash(ivec3(gl_FragCoord.xy, 7)) - 0.5) / 255.0, 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene();
+  scene.add(quad);
+  renderer.setRenderTarget(target);
+  renderer.render(scene, new THREE.Camera());
+  renderer.setRenderTarget(null);
+  quad.geometry.dispose();
+  material.dispose();
+  return target.texture;
+}

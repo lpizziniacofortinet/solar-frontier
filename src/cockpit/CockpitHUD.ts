@@ -1,0 +1,394 @@
+import { commodity } from '../data/commodities';
+import type { GameEvent } from '../core/GameState';
+import type { Simulation, Snapshot } from '../core/Simulation';
+import { AU, WARP_LEVELS } from '../sim/constants';
+import { orbitOf } from '../sim/FlightPhysics';
+import { freight, nextStop } from '../sim/Missions';
+import { type Course, courseTo, tripFuel } from '../sim/Navigation';
+import { specOf } from '../sim/Spacecraft';
+import { DOCKING_RANGE } from '../sim/Stations';
+import { bearing } from '../sim/Surface';
+import type { CelestialBody } from '../sim/CelestialBody';
+import { type Vec3, conjugate, length, normalize, rotate, sub } from '../sim/math';
+import { formatDate, formatDistance, formatDuration, formatHeight, formatPlace, formatSpeed, formatWarp } from '../ui/format';
+import { INK } from './config';
+import { type Displays, KEY, type Painter, STRIP, textWidth } from './CockpitScreens';
+import { Console, type PageName } from './ConsolePages';
+import { kindOf, schematic, title } from './drawing';
+
+const PHASES = { align: 'Turning to course', burn: 'Accelerating', brake: 'Braking', turn: 'Arriving' };
+const MESSAGE_SECONDS = 6;
+
+export interface Actions { open: (page: PageName) => void; close: () => void; menu: () => void; dock: () => void; view: () => void; target: () => void }
+
+/**
+ * Writes the state of the game on the cockpit's displays. It reads the simulation and holds nothing
+ * of its own except messages and the pilot's place in the lessons.
+ */
+export class CockpitHUD {
+  readonly console: Console;
+  private messages: { text: string; level: GameEvent['level']; left: number }[] = [];
+  private guideDone = 0;
+  private guide = '';
+  private course: Course | null = null;
+  private readonly due = { fast: 1, slow: 1, page: 1 };
+  /** For screen readers, which cannot see a canvas. */
+  private readonly spoken: HTMLElement;
+
+  constructor(private readonly displays: Displays, private readonly sim: Simulation, private readonly on: Actions, consoleParts: ConstructorParameters<typeof Console>[1], spoken: HTMLElement) {
+    this.spoken = spoken;
+    this.console = new Console(sim, consoleParts, () => this.message);
+  }
+
+  notify(event: GameEvent): void {
+    this.messages.push({ ...event, left: MESSAGE_SECONDS });
+    if (this.messages.length > 3) this.messages.shift();
+    this.spoken.textContent = event.text;
+    this.due.slow = 1;
+  }
+  get message(): { text: string; level: GameEvent['level'] } | null { return this.messages[this.messages.length - 1] ?? null; }
+  hideGuide(): void { this.guideDone = 100; }
+  showGuide(): void { this.guideDone = 0; }
+  /** Draw everything again on the next frame, after a press or when the pointer moves to another key. */
+  refresh(): void { this.due.fast = this.due.slow = this.due.page = 1; }
+
+  update(frame: Snapshot, dt: number, state: { consoleOpen: boolean; steering: boolean; external: boolean }): void {
+    const { due, displays } = this;
+    for (const m of this.messages) m.left -= dt;
+    this.messages = this.messages.filter((m) => m.left > 0);
+    due.fast += dt; due.slow += dt; due.page += dt;
+    if (due.slow > 0.1) {
+      const { targetId } = this.sim.state;
+      this.course = targetId ? courseTo(targetId, this.sim.state, this.sim.system, this.sim.eph) : null;
+      this.updateGuide(due.slow, state);
+      displays.left.paint((p) => this.ship(p));
+      displays.right.paint((p) => this.destination(p));
+      displays.strip.paint((p) => this.strip(p));
+      displays.keys.paint((p) => this.keys(p));
+      due.slow = 0;
+    }
+    if (due.fast > 0.05) { displays.centre.paint((p) => this.navigation(p, frame)); due.fast = 0; }
+    // The lower console is only half in sight until the pilot leans in.
+    const wait = !state.consoleOpen ? 1 : this.console.page === 'map' ? 0.04 : 0.2;
+    if (due.page > wait) { displays.console.paint((p) => this.console.paint(p, frame)); due.page = 0; }
+  }
+
+  // --- Left: the ship ----------------------------------------------------
+
+  private ship(p: Painter): void {
+    const { state } = this.sim;
+    const { ship } = state, spec = specOf(ship);
+    title(p, 'SHIP', spec.name);
+    const loaded = spec.cargo - this.sim.cargoFree;
+    schematic(p, 118, 188, ship.thrust, ship.hull, loaded / spec.cargo, 0.94);
+    const x = 250, w = 366;
+    const gauge = (y: number, name: string, value: string, share: number, color: string) => {
+      p.text(x, y, name, { size: 21, color: INK.quiet });
+      p.text(x + w, y, value, { size: 24, align: 'right', color });
+      p.bar(x, y + 17, w, 10, share, color);
+    };
+    gauge(80, 'HULL', `${Math.round(ship.hull)}%`, ship.hull / 100, ship.hull < 35 ? INK.red : ship.hull < 70 ? INK.amber : INK.cyan);
+    gauge(142, 'FUEL', `${Math.round(ship.fuel)}%`, ship.fuel / 100, ship.fuel < 15 ? INK.red : ship.fuel < 35 ? INK.amber : INK.cyan);
+    gauge(204, 'CARGO', `${loaded} of ${spec.cargo} t`, loaded / spec.cargo, INK.cyan);
+    const t = ship.thrust;
+    const engine = ship.fuel <= 0 ? ['TANK EMPTY', INK.red] : state.docked || state.landed ? ['SHUT DOWN', INK.quiet]
+      : t > 1.01 ? ['BOOST', INK.amber] : t < -0.01 ? ['BRAKING', INK.amber] : t > 0.01 ? ['THRUST', INK.green] : ['IDLE', INK.cyan];
+    gauge(266, 'ENGINES', t ? `${engine[0]} ${Math.round(Math.abs(t) * 100)}%` : engine[0], Math.abs(t), engine[1]);
+    const goods = Object.entries(state.cargo).sort((a, b) => b[1].tonnes - a[1].tonnes).map(([id, c]) => `${commodity(id).name} ${c.tonnes}`);
+    const booked = freight(state.missions.active);
+    if (booked) goods.unshift(`For jobs ${booked}`);
+    p.line([24, 318, 616, 318]);
+    p.text(24, 346, goods.length ? goods.join(', ') : 'Hold empty', { size: 21, color: goods.length ? INK.text : INK.quiet, max: 592 });
+  }
+
+  // --- Right: the destination -------------------------------------------
+
+  private destination(p: Painter): void {
+    const { sim, course: c } = this;
+    const { state, system } = sim;
+    const target = state.targetId ? system.get(state.targetId) : null;
+    title(p, 'DESTINATION', target ? kindOf(target) : '');
+    p.text(24, 84, target?.name ?? 'None set', { size: 36, color: target ? INK.amber : INK.quiet, max: 592 });
+    const there = !!target && !!c && target.isNear(c.distance);
+    const row = (i: number, name: string, value: string, color: string = INK.text) => {
+      const y = 134 + i * 36;
+      p.text(24, y, name, { size: 21, color: INK.quiet });
+      p.text(616, y, value, { size: 25, align: 'right', color });
+    };
+    row(0, 'DISTANCE', c ? formatDistance(c.distance) : '--');
+    row(1, !c ? 'RELATIVE VELOCITY' : c.closing < -0.005 ? 'MOVING AWAY AT' : 'CLOSING AT', c ? `${formatSpeed(Math.abs(c.closing))} km/s` : '--');
+    row(2, state.autopilot || !c || there ? 'ARRIVAL' : 'BY AUTOPILOT', !c ? '--' : there ? 'here' : formatDuration(c.eta), INK.cyan);
+    if (c && !there && !state.autopilot) row(3, 'AT THIS SPEED', c.coasting === null ? 'never' : formatDuration(c.coasting));
+    else if (c && !there) {
+      const fuel = Math.max(0.1, tripFuel(c.remaining, state));
+      row(3, 'FUEL FOR THE TRIP', `${fuel.toFixed(1)}%`, fuel > state.ship.fuel ? INK.red : INK.text);
+    }
+    const on = !!state.autopilot;
+    p.rect(24, 272, 592, 42, on ? '#10311d' : INK.panel);
+    p.box(24, 272, 592, 42, on ? INK.green : INK.line);
+    p.circle(48, 293, 7, on ? INK.green : INK.line, 0);
+    p.text(70, 294, on ? 'AUTOPILOT' : 'MANUAL', { size: 21, color: on ? INK.green : INK.quiet });
+    p.text(604, 294, this.status(target, there), { size: 21, align: 'right', color: on ? INK.green : INK.text, max: 390 });
+    const job = state.missions.active[0];
+    if (job) {
+      const left = job.deadline - state.time;
+      const more = state.missions.active.length > 1 ? ` (+${state.missions.active.length - 1})` : '';
+      p.text(24, 348, `Job: ${system.get(nextStop(job)).name}${more}`, { size: 21, color: INK.green, max: 380 });
+      p.text(616, 348, `${formatDuration(left)} left`, { size: 21, align: 'right', color: left < job.allowance * 0.25 ? INK.red : INK.quiet });
+    } else p.text(24, 348, 'No jobs under way', { size: 21, color: INK.quiet });
+  }
+
+  private status(target: CelestialBody | null, there: boolean): string {
+    const { state, system } = this.sim;
+    if (state.autopilot) {
+      const { waypoint, phase } = state.autopilot;
+      return waypoint ? `${PHASES[phase]} past ${system.get(waypoint.bodyId).name}` : PHASES[phase];
+    }
+    if (state.docked) return state.landed ? 'Landed' : 'Docked';
+    if (state.landed) return 'On the ground';
+    if (state.docking) {
+      const ground = !!state.docking.site;
+      return state.docking.phase === 'launch' ? (ground ? 'Taking off' : 'Leaving the station') : ground ? 'Landing, hands off' : 'Docking, hands off';
+    }
+    if (state.scan) return `Scanning ${Math.floor(state.scan.progress * 100)}%`;
+    if (state.circling) return 'Entering orbit';
+    if (state.stopping) return 'Stopping';
+    if (state.cruise) return 'Cruising';
+    if (there) return target!.isStation ? `Press F to ${target!.kind === 'port' ? 'land' : 'dock'}` : 'You are here';
+    return target ? 'Press P for autopilot' : 'Press Tab to choose';
+  }
+
+  // --- Centre: radar and chart, or the surface instruments in low flight --
+
+  private navigation(p: Painter, frame: Snapshot): void {
+    const { sim } = this;
+    const { state, system } = sim;
+    this.radar(p, 168, 172, 142, frame);
+    p.line([336, 16, 336, 312]);
+    if (sim.surface) this.surface(p, frame); else this.chart(p, 568, 172, 142, frame);
+
+    const { ship } = state, ref = system.get(ship.refId);
+    p.line([20, 322, 780, 322]);
+    p.text(24, 354, formatSpeed(length(state.assist ? sim.drift : ship.velocity)), { size: 38, color: INK.cyan });
+    p.text(172, 358, 'km/s', { size: 21, color: INK.quiet });
+    const path = !state.assist && ref.mu > 0 ? orbitOf(ship.position, ship.velocity, ref.mu) : null;
+    const high = (r: number) => Math.round(r - ref.radius).toLocaleString('en-GB');
+    const falling = !!path && path.low < ref.surfaceRadius;
+    p.text(780, 356, !path ? (sim.surface ? 'over the ground' : `relative to ${ref.name}`)
+      : falling ? 'falling: path meets the surface' : `orbit ${high(path.low)} to ${high(path.high)} km`, { size: 21, align: 'right', color: falling ? INK.red : INK.quiet, max: 520 });
+  }
+
+  /** The inner disc is everything ahead and the outer ring everything behind; the middle is dead ahead. */
+  private radar(p: Painter, x: number, y: number, R: number, frame: Snapshot): void {
+    const { state, system } = this.sim;
+    p.circle(x, y, R, '#071a20', 0);
+    for (const [r, color] of [[1, '#2f737c'], [0.75, INK.faint], [0.5, '#22505a'], [0.25, INK.faint]] as const) p.circle(x, y, R * r, color, r === 1 ? 2.5 : 1.5);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2, inner = i % 6 === 0 ? 0.9 : 0.955;
+      p.line([x + Math.cos(a) * R * inner, y + Math.sin(a) * R * inner, x + Math.cos(a) * R, y + Math.sin(a) * R], '#2f737c');
+    }
+    p.line([x - R, y, x - 14, y], INK.line); p.line([x + 14, y, x + R, y], INK.line);
+    p.line([x, y - R, x, y - 14], INK.line); p.line([x, y + 14, x, y + R], INK.line);
+    p.line([x - 9, y + 6, x, y - 8, x + 9, y + 6], INK.cyan, 2);
+    const inverse = conjugate(frame.attitude);
+    const plot = (offset: Vec3) => {
+      const l = rotate(inverse, normalize(offset));
+      const angle = Math.acos(Math.max(-1, Math.min(1, -l.z))) / Math.PI, s = Math.hypot(l.x, l.y) || 1;
+      return { x: x + (l.x / s) * angle * R, y: y - (l.y / s) * angle * R, ahead: angle < 0.5 };
+    };
+    const near = system.bodies.map((body) => ({ body, offset: sub(frame.eph.position[body.id], frame.shipPosition) }))
+      .map((o) => ({ ...o, d: length(o.offset) }))
+      .filter(({ body, d }) => body.id === state.targetId || (body.id !== state.docked && (body.kind === 'star' || d < (body.kind === 'port' ? 2500 : body.kind === 'station' ? 20_000 : 300_000))))
+      .sort((a, b) => Number(b.body.id === state.targetId) - Number(a.body.id === state.targetId) || a.d - b.d);
+    const taken: [number, number, number][] = [];
+    near.forEach(({ body, offset }, i) => {
+      const at = plot(offset), isTarget = body.id === state.targetId;
+      const color = isTarget ? INK.amber : body.kind === 'star' ? '#ffe2b0' : body.isStation ? INK.cyan : INK.green;
+      const r = body.kind === 'star' ? 7 : body.kind === 'planet' ? 6 : 4;
+      if (isTarget) { p.box(at.x - 9, at.y - 9, 18, 18, color, 2.5); if (at.ahead) p.rect(at.x - 3, at.y - 3, 6, 6, color); }
+      else p.circle(at.x, at.y, r, color, at.ahead ? 0 : 2);
+      const left = at.x > x + 20, wide = Math.min(130, textWidth(body.name, 16)), from = left ? at.x - 14 - wide : at.x + 14;
+      if (i < 6 && !taken.some(([a, b, ty]) => a < from + wide + 6 && from < b + 6 && Math.abs(ty - at.y) < 18)) {
+        taken.push([from, from + wide, at.y]);
+        p.text(at.x + (left ? -14 : 14), at.y, body.name, { size: 16, color: isTarget ? INK.amber : INK.text, align: left ? 'right' : 'left', max: 130 });
+      }
+    });
+  }
+
+  /** The Sun's planets, or a planet's moons while the journey stays among them, seen from above. */
+  private chart(p: Painter, x: number, y: number, R: number, frame: Snapshot): void {
+    const { state, system } = this.sim;
+    const target = state.targetId ? system.get(state.targetId) : null;
+    const here = system.get(state.ship.refId);
+    const local = here.kind !== 'star' && here.planet && here.planet.children.some((c) => c.kind === 'moon') && (!target || target.planet === here.planet);
+    const middle = local ? here.planet! : system.sun;
+    const outer = Math.max(...middle.children.map((b) => b.orbit?.semiMajorAxis ?? 0)) * 1.04;
+    // Distances are squeezed so that the inner orbits stay apart.
+    const squeeze = local ? 0.6 : 0.45;
+    const centre = frame.eph.position[middle.id];
+    const place = (at: Vec3): [number, number] => {
+      const dx = at.x - centre.x, dz = at.z - centre.z, d = Math.hypot(dx, dz) || 1, r = Math.min(1.08, (d / outer) ** squeeze) * R;
+      return [x + (dx / d) * r, y + (dz / d) * r];
+    };
+    if (!local) for (const au of [2.2, 2.6, 3.1]) p.circle(x, y, ((au * AU) / outer) ** squeeze * R, '#1c2a2a', 3);
+    for (const b of middle.children) {
+      if (!b.orbit) continue;
+      p.circle(x, y, (b.orbit.semiMajorAxis / outer) ** squeeze * R, b.id === state.targetId ? '#7a5a24' : b.kind === 'station' ? '#174047' : '#1f4a53');
+    }
+    p.circle(x, y, local ? 9 : 7, middle.def.color, 0);
+    for (const b of middle.children) {
+      const [bx, by] = place(frame.eph.position[b.id]);
+      if (b.isStation) { if (b.kind === 'station') p.rect(bx - 3, by - 3, 6, 6, INK.cyan); } else p.circle(bx, by, b.kind === 'planet' ? 4.5 : 3.5, b.def.color, 0);
+    }
+    const [sx, sy] = place(frame.shipPosition);
+    if (target) {
+      const [tx, ty] = place(frame.eph.position[target.id]);
+      p.line([sx, sy, tx, ty], INK.amber, 2, 6);
+      p.box(tx - 9, ty - 9, 18, 18, INK.amber, 2.5);
+      const right = tx < x + 40;
+      p.text(tx + (right ? 15 : -15), ty, target.name, { size: 17, color: INK.amber, align: right ? 'left' : 'right' });
+    }
+    // The ship, with its nose where it points on the chart.
+    const nose = rotate(frame.attitude, { x: 0, y: 0, z: -1 }), l = Math.hypot(nose.x, nose.z) || 1, nx = nose.x / l, nz = nose.z / l;
+    p.poly([sx + nx * 13, sy + nz * 13, sx - nx * 7 - nz * 8, sy - nz * 7 + nx * 8, sx - nx * 7 + nz * 8, sy - nz * 7 - nx * 8], INK.green);
+    p.text(352, 28, local ? middle.name.toUpperCase() : 'SOLAR SYSTEM', { size: 18, color: INK.quiet });
+    p.text(352, 300, state.docked ? system.get(state.docked).name : here.kind === 'star' ? '' : here.name, { size: 17, color: INK.green, max: 180 });
+  }
+
+  /** Compass with the ports round about, height, climb and position. */
+  private surface(p: Painter, frame: Snapshot): void {
+    const { state, system } = this.sim;
+    const fix = this.sim.surface!;
+    const x0 = 352, w = 428, mid = x0 + w / 2, span = 110;
+    const at = (degrees: number) => mid + ((((degrees - fix.heading) % 360) + 540) % 360 - 180) * (w / span);
+    p.clip(x0, 14, w, 90);
+    for (let d = 0; d < 360; d += 5) {
+      const x = at(d);
+      if (x < x0 || x > x0 + w) continue;
+      const major = d % 45 === 0, named = d % 15 === 0;
+      p.line([x, 18, x, major ? 34 : named ? 30 : 25], major ? INK.cyan : '#4a7a82', 2);
+      if (named) p.text(x, 52, major ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][d / 45] : String(d), { size: 20, align: 'center', color: major ? INK.cyan : INK.quiet });
+    }
+    const world = system.get(state.ship.refId), up = normalize(sub(frame.shipPosition, frame.eph.position[world.id]));
+    for (const body of system.bodies) {
+      const isTarget = body.id === state.targetId;
+      if (body === world || body.id === state.docked || (!isTarget && (body.kind !== 'port' || body.parent !== world))) continue;
+      const x = at(bearing(sub(frame.eph.position[body.id], frame.shipPosition), up, world));
+      const edge = Math.max(x0 + 14, Math.min(x0 + w - 14, x)), color = isTarget ? INK.amber : INK.green;
+      if (edge === x) p.poly([x, 72, x + 11, 92, x - 11, 92], color);
+      else { const s = x < mid ? -1 : 1; p.poly([edge + s * 11, 82, edge - s * 7, 71, edge - s * 7, 93], color); }
+    }
+    p.unclip();
+    p.line([mid, 14, mid, 64], '#ffffff', 3);
+    const climb = Math.round(fix.climb * 1000), sinking = !state.docking && fix.climb < 0 && fix.height / -fix.climb < 4;
+    const row = (y: number, name: string, value: string, color: string, size = 26) => {
+      p.text(x0, y, name, { size: 20, color: INK.quiet });
+      p.text(x0 + w, y, value, { size, align: 'right', color });
+    };
+    row(138, 'HEIGHT', state.landed ? 'landed' : formatHeight(fix.height), INK.cyan, 36);
+    row(192, 'CLIMB', `${climb > 0 ? '+' : climb < 0 ? '−' : ''}${Math.abs(climb).toLocaleString('en-GB')} m/s`, sinking ? INK.red : INK.text);
+    row(236, 'POSITION', formatPlace(fix.lat, fix.lon), INK.text);
+    row(280, 'WORLD', world.name, INK.text);
+  }
+
+  // --- Strip over the displays -------------------------------------------
+
+  private strip(p: Painter): void {
+    const { sim } = this;
+    const { state } = sim;
+    const { warp } = state;
+    const [a, b, c] = STRIP;
+    p.text(a + 14, 26, formatDate(state.time), { size: 21, color: INK.cyan });
+    const at = a + 268;
+    p.button('slower', at, 7, 36, 38, '−', { run: () => sim.changeWarp(-1), size: 24 });
+    p.button('faster', at + 200, 7, 36, 38, '+', { run: () => sim.changeWarp(1), size: 24 });
+    const held = warp.effective < warp.requested;
+    p.text(at + 118, 18, held ? `${formatWarp(warp.effective)} (${formatWarp(warp.requested)})` : formatWarp(warp.effective),
+      { size: held ? 18 : 23, align: 'center', color: held ? INK.amber : warp.effective > 1 ? INK.green : INK.text });
+    WARP_LEVELS.forEach((level, i) => {
+      const x = at + 45 + i * 21.5;
+      p.rect(Math.round(x), 35, 17, 7, level <= warp.effective ? INK.green : level <= warp.requested ? INK.amber : INK.faint);
+      p.spot(`warp${i}`, x - 2, 28, 21, 22, () => sim.setWarp(level));
+    });
+
+    const m = this.message;
+    const text = m?.text ?? (this.guide || (held && warp.reason ? `Time held at ${formatWarp(warp.effective)}: ${warp.reason}` : ''));
+    const color = m ? (m.level === 'warn' ? INK.amber : m.level === 'good' ? INK.green : INK.text) : INK.amber;
+    const size = text.length * 20 * 0.62 > 1180 ? 16 : text.length * 20 * 0.62 > 612 ? 18 : 20;
+    const lines = text.length * size * 0.62 > 612 ? 2 : 1;
+    p.wrap(b + 14, lines === 1 ? 27 : 16, 612, text, { size, color, lines: 2, leading: 1.18 });
+
+    const ref = sim.system.get(state.ship.refId), the = ref.id === 'moon' ? 'the Moon' : ref.name;
+    const place = state.docked ? `At ${sim.system.get(state.docked).name}` : state.landed ? `Landed on ${the}` : sim.surface ? `Low over ${the}`
+      : ref.kind === 'star' ? 'Between the planets' : ref.kind === 'station' ? `Near ${ref.name}`
+      : `${the}, ${formatDistance(Math.max(0, length(state.ship.position) - ref.radius))} up`;
+    const money = `${state.credits.toLocaleString('en-GB')} cr`;
+    p.text(c + 14, 26, place, { size: 19, color: INK.text, max: 470 - money.length * 13 });
+    p.text(c + 498, 26, money, { size: 21, align: 'right', color: INK.amber });
+  }
+
+  // --- Lit keys ----------------------------------------------------------
+
+  private keys(p: Painter): void {
+    const { sim, on } = this;
+    const { state, system } = sim;
+    const { ship } = state, ref = system.get(ship.refId);
+    const path = !state.assist && ref.mu > 0 ? orbitOf(ship.position, ship.velocity, ref.mu) : null;
+    const nearStation = ref.kind === 'station' && length(ship.position) <= DOCKING_RANGE;
+    const landing = state.docking ? !!state.docking.site : !nearStation && sim.canLand;
+    const berthed = !!state.docked || !!state.landed || !!state.docking;
+    const world = sim.scannable;
+    const page = this.console.open ? this.console.page : null;
+    let i = 0;
+    const key = (label: string, hint: string, run: () => void, lit = false, offer = false) => {
+      const x = i * KEY.w;
+      const over = p.spot(label + i++, x, 0, KEY.w, KEY.h, run);
+      const color = offer ? '#1d1200' : lit ? INK.green : INK.text;
+      p.rect(x, 0, KEY.w, KEY.h, offer ? INK.amber : lit ? '#113321' : '#0a171c');
+      p.box(x + 2, 2, KEY.w - 4, KEY.h - 4, over ? '#ffffff' : lit ? INK.green : offer ? '#ffd48a' : '#1f474f', over ? 3.5 : 2);
+      p.text(x + KEY.w / 2, 17, label, { size: 16, align: 'center', color, bold: lit || offer });
+      p.text(x + KEY.w / 2, 33, hint, { size: 12, align: 'center', color: offer ? color : INK.amber });
+    };
+    key('AUTO', 'P', () => sim.toggleAutopilot(), !!state.autopilot);
+    key('CRUISE', 'J', () => sim.toggleCruise(), state.cruise);
+    key('ASSIST', 'Z', () => sim.toggleAssist(), state.assist);
+    key('STOP', 'X', () => sim.stop(), state.stopping);
+    key('ORBIT', 'G', () => sim.toggleOrbit(), state.circling || (!!path && path.low >= ref.surfaceRadius));
+    key('NAV', 'Tab', () => on.open('nav'), page === 'nav');
+    key('MAP', 'M', () => on.open('map'), page === 'map');
+    key('TRADE', 'K', () => on.open('trade'), page === 'trade', !!state.docked && page !== 'trade');
+    key('MISSIONS', 'I', () => on.open('missions'), page === 'missions');
+    key('CARGO', 'Y', () => on.open('inventory'), page === 'inventory');
+    key('SYSTEMS', 'U', () => on.open('systems'), page === 'systems');
+    key(state.scan ? 'SCANNING' : 'SCAN', 'R', () => sim.toggleScan(), !!state.scan, !state.scan && !!world && !state.autopilot && sim.wantsScan(world));
+    key(state.docked ? 'LAUNCH' : state.landed ? 'TAKE OFF' : landing ? 'LAND' : 'DOCK', 'F', () => on.dock(), berthed, (nearStation || !!sim.portInRange) && !berthed && !state.autopilot);
+    key('TARGET', 'T', () => on.target());
+    key('VIEW', 'V C', () => on.view());
+    key('HELP', 'H', () => on.menu());
+  }
+
+  /** Two short lists: how to fly somewhere, and then how to trade. */
+  private updateGuide(dt: number, view: { steering: boolean; external: boolean }): void {
+    const { state } = this.sim;
+    const g = state.guide;
+    const flying = !g.arrived && !g.docked, career = g.sold;
+    const steps: [string, boolean][] = flying ? [
+      ['Press Tab and pick a world', g.target], ['Press P to let the autopilot fly', g.autopilot],
+      ['Press the full stop key to speed up time', g.warp], ['Arrive at your destination', g.arrived],
+    ] : career ? [
+      ['Dock at a station and take a job (I)', g.job], ['Finish the job (press I to see it)', g.jobDone],
+      ['Arrive at a world and press R to scan it', g.scanned], ['Fit an upgrade at a station (U)', g.upgraded],
+    ] : [
+      ['Fly to a station (Tab, then P)', g.docked || !!this.sim.portInRange || this.sim.system.get(state.ship.refId).kind === 'station'],
+      ['Press F close by to dock or land', g.docked],
+      ['Buy goods marked green (K)', g.bought], ['Sell them for a profit elsewhere', g.sold],
+    ];
+    const next = steps.findIndex(([, done]) => !done);
+    if (next === -1) this.guideDone += dt;
+    this.guide = state.docked && !this.console.open && this.guideDone > 6 ? 'Press K to trade, or F to launch'
+      : state.docking ? '' : this.guideDone <= 6
+        ? (next === -1 ? 'Well flown. The Solar System is yours.' : `${flying ? 'First flight' : career ? 'Freelance pilot' : 'First trade'} ${next + 1} of 4: ${steps[next][0]}`)
+        : !state.autopilot && !state.targetId && !view.steering
+          ? (view.external ? 'Click or drag the view to steer with the mouse' : 'Click the window to look round. Right button steers.') : '';
+  }
+}
