@@ -128,14 +128,18 @@ function makeOffer(system: SolarSystem, eph: Ephemeris, id: string, from: string
       m.reward = (130 + 150 * hours) * (m.passengers + 1);
       m.allowance = (hours * 2 + 4) * HOUR;
       break;
-    case 'collection':
+    case 'collection': {
       // The station asks for something it is short of. The pilot finds it anywhere and is paid well over the odds.
       m.to = from;
       m.good = best((g) => needs(from, g), 4);
       m.tonnes = between(3, 10, `${id}.t`);
       m.reward = m.tonnes * commodity(m.good).price * (1 + 0.38 * needs(from, m.good)) * 1.45 + 150;
-      m.allowance = (hours * 4 + 24) * HOUR;
+      const suppliers = others.filter((s) => needs(s, m.good!) < 0);
+      const source = (suppliers.length ? suppliers : others).reduce((near, s) =>
+        (tripTime(eph, from, s) < tripTime(eph, from, near) ? s : near));
+      m.allowance = ((tripTime(eph, from, source) * 4) / HOUR + 24) * HOUR;
       break;
+    }
     case 'survey': {
       m.to = from;
       m.stops = [pick(Object.keys(SURVEYS).filter((b) => b !== 'earth'), `${id}.body`)];

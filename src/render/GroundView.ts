@@ -5,7 +5,7 @@ import { type Vec3, conjugate, cross, dot, length, normalize, rotate, scale, sub
 import type { Ephemeris, SolarSystem } from '../sim/SolarSystem';
 import { LAND_HEIGHT, LAND_WIDTH, earthLandField, portSites, terrainHeight } from '../sim/Terrain';
 import { type BodyView, SURFACE_FRAGMENT } from './BodyView';
-import { TERRAIN_GLSL } from './terrainShader';
+import { MAX_PORTS, TERRAIN_GLSL } from './terrainShader';
 
 /** Cells across half a grid, and the number of nested grids. Each is twice as coarse as the one inside it. */
 const HALF = 48;
@@ -115,8 +115,8 @@ export class GroundView {
           ...view.surfaceUniforms,
           uRadius: { value: body.radius }, uRelief2: { value: t.relief }, uRegion: { value: t.region }, uHills: { value: t.hills },
           uCraters: { value: t.craters }, uCraterSize: { value: t.craterSize }, uHasSea: { value: !!t.sea }, uCoast: { value: this.coast },
-          uPorts: { value: Array.from({ length: 2 }, (_, i) => (sites[i] ? new THREE.Vector4(sites[i].dir.x, sites[i].dir.y, sites[i].dir.z, sites[i].height) : new THREE.Vector4())) },
-          uPortCount: { value: sites.length }, uCraggy: { value: body.id === 'earth' ? 1 : 0.6 }, uGreen: { value: body.id === 'earth' }, uIcy: { value: ['europa', 'enceladus'].includes(body.id) },
+          uPorts: { value: Array.from({ length: MAX_PORTS }, (_, i) => (sites[i] ? new THREE.Vector4(sites[i].dir.x, sites[i].dir.y, sites[i].dir.z, sites[i].height) : new THREE.Vector4())) },
+          uPortCount: { value: Math.min(sites.length, MAX_PORTS) }, uCraggy: { value: body.id === 'earth' ? 1 : 0.6 }, uGreen: { value: body.id === 'earth' }, uIcy: { value: ['europa', 'enceladus'].includes(body.id) },
           uUp: { value: new THREE.Vector3() }, uEast: { value: new THREE.Vector3() }, uNorth: { value: new THREE.Vector3() },
           uCentre: { value: list() }, uOffset: { value: list() }, uCamera: { value: new THREE.Vector2() },
           uCell: { value: new Array(LEVELS).fill(0) }, uCameraRise: { value: 0 }, uBelow: { value: 0 }, uLast: { value: 0 }, uFade: { value: 1 },

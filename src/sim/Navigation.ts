@@ -261,7 +261,9 @@ export function guide(
   // Once parked, only the turn to face the destination is left.
   if (ap.phase === 'turn') {
     const heading = normalize(sub(eph.position[target.id], ship));
-    return { dv: sub(eph.velocity[target.id], shipVel), heading, arrived: dot(noseOf(state.ship), heading) > ALIGNED };
+    const rel = sub(eph.velocity[target.id], shipVel);
+    const dv = clampLength(rel, accel * dt);
+    return { dv, heading, arrived: dot(noseOf(state.ship), heading) > ALIGNED && length(rel) <= accel * dt + 1e-6 };
   }
 
   const later = atArrival(system, eph, target, ship,
@@ -323,7 +325,7 @@ export function guide(
 
   if (!ap.waypoint && d < 0.1 && length(v) < 0.1) {
     ap.phase = 'turn';
-    return { dv: scale(v, -1), heading: dir, arrived: false };
+    return { dv: clampLength(scale(v, -1), accel * dt), heading: dir, arrived: false };
   }
 
   const nose = noseOf(state.ship);

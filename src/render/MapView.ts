@@ -24,6 +24,8 @@ export class MapView {
   private readonly orbits = new Map<string, THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>>();
   private readonly globes = new Map<string, THREE.Mesh>();
   private readonly route: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
+  private routePositions = new Float32Array(3 * 3);
+  private routeDistances = new Float32Array(3);
   private readonly grid = new THREE.Group();
 
   constructor(private readonly system: SolarSystem, textures: Map<string, THREE.Texture>) {
@@ -65,7 +67,10 @@ export class MapView {
         new THREE.LineBasicMaterial({ color: 0x1f3a40, transparent: true, opacity: 0.35 })));
     }
     this.scene.add(this.grid);
-    this.route = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffb547 }));
+    const routeGeometry = new THREE.BufferGeometry();
+    routeGeometry.setAttribute('position', new THREE.BufferAttribute(this.routePositions, 3).setUsage(THREE.DynamicDrawUsage));
+    routeGeometry.setAttribute('lineDistance', new THREE.BufferAttribute(this.routeDistances, 1).setUsage(THREE.DynamicDrawUsage));
+    this.route = new THREE.Line(routeGeometry, new THREE.LineDashedMaterial({ color: 0xffb547 }));
     this.route.frustumCulled = false;
     this.scene.add(this.route);
   }
@@ -146,10 +151,35 @@ export class MapView {
 
     this.route.visible = route.length > 0;
     if (route.length) {
-      const pts = [ship, ...route].map((p) => { const r = sub(p, origin); return new THREE.Vector3(r.x * UNIT, r.y * UNIT, r.z * UNIT); });
-      this.route.geometry.dispose();
-      this.route.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-      this.route.computeLineDistances();
+      const count = route.length + 1;
+      if (this.routeDistances.length < count) {
+        this.routePositions = new Float32Array(count * 3);
+        this.routeDistances = new Float32Array(count);
+        this.route.geometry.setAttribute('position', new THREE.BufferAttribute(this.routePositions, 3).setUsage(THREE.DynamicDrawUsage));
+        this.route.geometry.setAttribute('lineDistance', new THREE.BufferAttribute(this.routeDistances, 1).setUsage(THREE.DynamicDrawUsage));
+      }
+      const set = (i: number, p: Vec3) => {
+        const r = sub(p, origin);
+        this.routePositions[i * 3] = r.x * UNIT;
+        this.routePositions[i * 3 + 1] = r.y * UNIT;
+        this.routePositions[i * 3 + 2] = r.z * UNIT;
+      };
+      set(0, ship);
+      let total = 0;
+      this.routeDistances[0] = 0;
+      for (let i = 0; i < route.length; i++) {
+        set(i + 1, route[i]);
+        const j = (i + 1) * 3, k = i * 3;
+        total += Math.hypot(
+          this.routePositions[j] - this.routePositions[k],
+          this.routePositions[j + 1] - this.routePositions[k + 1],
+          this.routePositions[j + 2] - this.routePositions[k + 2],
+        );
+        this.routeDistances[i + 1] = total;
+      }
+      this.route.geometry.setDrawRange(0, count);
+      (this.route.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (this.route.geometry.attributes.lineDistance as THREE.BufferAttribute).needsUpdate = true;
       this.route.material.dashSize = this.shownZoom * 0.012;
       this.route.material.gapSize = this.shownZoom * 0.008;
     }

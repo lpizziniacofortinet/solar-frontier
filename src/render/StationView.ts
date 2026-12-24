@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CelestialBody } from '../sim/CelestialBody';
 import { plated, wrapPanels } from './plating';
 import { glowSprite } from './ShipView';

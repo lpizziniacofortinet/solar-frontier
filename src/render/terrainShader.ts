@@ -1,11 +1,15 @@
+import { PORT_EDGE, PORT_LEVEL } from '../sim/Terrain';
 import { NOISE } from './glsl';
+
+/** Maximum ground ports per world passed to the terrain shader. */
+export const MAX_PORTS = 4;
 
 /** The ground's height for the graphics card: the same function as sim/Terrain.ts, less detail far away. */
 export const TERRAIN_GLSL = /* glsl */ `
 ${NOISE}
 uniform float uRadius, uRelief2, uRegion, uHills, uCraters, uCraterSize;
 uniform bool uHasSea; uniform sampler2D uCoast;
-uniform vec4 uPorts[2]; uniform int uPortCount;
+uniform vec4 uPorts[${MAX_PORTS}]; uniform int uPortCount;
 vec3 finer(vec3 p) { return TURN * p * 2.03 + 7.1; }
 float craterSum(vec3 p) {
   ivec3 base = ivec3(floor(p - 0.5)); float sum = 0.0;
@@ -44,6 +48,6 @@ float terrain(vec3 dir, float grain) {
     h += uCraters * (0.05 * c + 0.22 * bowls);
   }
   h = max(h, 0.0);
-  for (int i = 0; i < uPortCount; i++) h = mix(uPorts[i].w, h, smoothstep(0.75, 2.6, length(dir - uPorts[i].xyz) * uRadius));
+  for (int i = 0; i < uPortCount; i++) h = mix(uPorts[i].w, h, smoothstep(${PORT_LEVEL.toFixed(4)}, ${PORT_EDGE.toFixed(4)}, length(dir - uPorts[i].xyz) * uRadius));
   return h;
 }`;

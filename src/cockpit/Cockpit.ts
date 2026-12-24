@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ShipState } from '../sim/Spacecraft';
+import { type ShipState, specOf } from '../sim/Spacecraft';
 import { LOOK } from './config';
 import type { CabinLight, SunPatch } from './CabinLight';
 import { buildCockpit } from './CockpitGeometry';
@@ -34,6 +34,10 @@ export class Cockpit {
   private readonly patchSun = new THREE.Vector3();
   private lever = 0;
   private readonly tilt = new THREE.Vector2();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpPatch = new THREE.Vector3();
   /** The lower console shows the 3D map behind its glass while the map page is open. */
   readonly mapPane: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
@@ -71,22 +75,22 @@ export class Cockpit {
     const ease = 1 - Math.exp(-dt * 9);
     this.lever += (Math.max(-1, Math.min(1.4, ship.thrust)) - this.lever) * ease;
     this.throttle.rotation.x = -this.lever * 0.5;
-    this.needles.fuel.rotation.z = (1.25 - 1.5 * Math.max(0, Math.min(1, ship.fuel / 100)) * (5 / 3)) * Math.PI;
-    this.needles.thrust.rotation.z = (1.25 - 1.5 * Math.min(1, Math.abs(this.lever)) * (5 / 3)) * Math.PI;
-    const w = ship.angularVelocity;
-    this.tilt.x += (Math.max(-1, Math.min(1, w.x / 0.9)) - this.tilt.x) * ease;
-    this.tilt.y += (Math.max(-1, Math.min(1, w.z / 1.6 + w.y / 0.75)) - this.tilt.y) * ease;
+    this.needles.fuel.rotation.z = (1.25 - 1.5 * Math.max(0, Math.min(1, ship.fuel / 100))) * Math.PI;
+    this.needles.thrust.rotation.z = (1.25 - 1.5 * Math.min(1, Math.abs(this.lever))) * Math.PI;
+    const w = ship.angularVelocity, { turnRate } = specOf(ship);
+    this.tilt.x += (Math.max(-1, Math.min(1, w.x / turnRate.x)) - this.tilt.x) * ease;
+    this.tilt.y += (Math.max(-1, Math.min(1, w.z / turnRate.z + w.y / turnRate.y)) - this.tilt.y) * ease;
     this.stick.rotation.set(this.tilt.x * 0.3, 0, this.tilt.y * 0.3);
   }
 
   /** Bring in the light of the Sun, the sky and the nearest world. */
   shine(around: Surroundings, eye: THREE.Vector3, dt: number): void {
-    const u = this.uniforms, turn = this.group.quaternion.clone().invert();
-    u.uToCabin.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(turn));
+    const u = this.uniforms, turn = this.tmpQuat.copy(this.group.quaternion).invert();
+    u.uToCabin.value.setFromMatrix4(this.tmpMat.makeRotationFromQuaternion(turn));
     u.uEye.value.copy(eye).sub(this.group.position).applyQuaternion(turn);
     u.uSun.value.copy(around.sun).applyQuaternion(turn);
     u.uSunSeen.value = around.sunSeen;
-    const world = around.world.clone().applyQuaternion(turn);
+    const world = this.tmpVec.copy(around.world).applyQuaternion(turn);
     u.uWorld.value.set(world.x, world.y, world.z, Math.cos(around.worldSize));
     u.uWorldLight.value.set(around.worldLight.r, around.worldLight.g, around.worldLight.b);
     u.uSky.value.set(around.sky.r, around.sky.g, around.sky.b);
@@ -94,7 +98,7 @@ export class Cockpit {
     if (this.patchSun.distanceToSquared(u.uSun.value) > 1e-4) { this.patchSun.copy(u.uSun.value); this.patch = this.cabin.patch(u.uSun.value); }
     const ease = 1 - Math.exp(-dt * 10), power = Math.min(1, this.patch.share * 9) * LOOK.sunBounce * around.sunSeen;
     u.uPatch.value.lerp(this.patch.at, ease);
-    u.uPatchLight.value.lerp(new THREE.Vector3(1, 0.9, 0.76).multiplyScalar(power), ease);
+    u.uPatchLight.value.lerp(this.tmpPatch.set(1, 0.9, 0.76).multiplyScalar(power), ease);
   }
 
   /** What the ray through a point of the view (-1 to 1 on each axis) touches. */

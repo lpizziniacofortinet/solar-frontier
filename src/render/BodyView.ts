@@ -5,6 +5,7 @@ import { type Vec3, conjugate, distance, normalize, rotate, scale, sub } from '.
 import { NOISE } from './glsl';
 import { AIR, AIR_SCALE } from './airShader';
 import { grain } from './grain';
+import { MAX_PORTS } from './terrainShader';
 
 const MAX_OCCLUDERS = 4;
 
@@ -26,7 +27,7 @@ export const SURFACE_FRAGMENT = /* glsl */ `
 #include <logdepthbuf_pars_fragment>
 #ifdef PATCH
 varying float vHigh; varying vec3 vNormalLocal; varying vec2 vPlane; uniform bool uGreen, uIcy; flat varying vec3 vInner;
-uniform float uFade, uCraggy; uniform vec4 uPorts[2]; uniform int uPortCount;
+uniform float uFade, uCraggy; uniform vec4 uPorts[${MAX_PORTS}]; uniform int uPortCount;
 #else
 varying vec2 vUv;
 uniform vec4 uCut;
@@ -336,6 +337,8 @@ export class BodyView {
   private readonly globe: THREE.Mesh;
   private shell: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
   private readonly occluders: THREE.Vector4[] = [];
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpMat = new THREE.Matrix4();
 
   constructor(readonly body: CelestialBody, textures: BodyTextures) {
     const air = body.def.atmosphere ?? [0, 0, 0, 0];
@@ -413,7 +416,7 @@ export class BodyView {
     const sun = rotate(inverse, normalize(scale(centre, -1)));
     this.shared.uSun.value.set(sun.x, sun.y, sun.z);
     (this.shared.uToLocal.value as THREE.Matrix3).setFromMatrix4(
-      new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion(inverse.x, inverse.y, inverse.z, inverse.w)));
+      this.tmpMat.makeRotationFromQuaternion(this.tmpQuat.set(inverse.x, inverse.y, inverse.z, inverse.w)));
 
     let count = 0;
     for (const other of neighbours) {

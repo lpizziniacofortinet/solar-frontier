@@ -54,7 +54,8 @@ export class SightView {
   private readonly arrow: Mark;
   private readonly corners: Mark[];
   private readonly names = new Map<string, Mark>();
-  private caption: Mark | null = null;
+  private readonly caption: Mark;
+  private readonly captionCtx: CanvasRenderingContext2D;
   private captionText = '';
 
   constructor(private readonly system: SolarSystem) {
@@ -82,6 +83,20 @@ export class SightView {
       this.names.set(body.id, name);
       this.scene.add(name);
     }
+    const captionCanvas = document.createElement('canvas');
+    captionCanvas.width = 480 * SHARP; captionCanvas.height = 22 * SHARP;
+    this.captionCtx = captionCanvas.getContext('2d')!;
+    this.captionCtx.scale(SHARP, SHARP);
+    const captionMap = new THREE.CanvasTexture(captionCanvas);
+    captionMap.colorSpace = THREE.SRGBColorSpace;
+    captionMap.generateMipmaps = false;
+    captionMap.minFilter = THREE.LinearFilter;
+    this.caption = new THREE.Mesh(
+      new THREE.PlaneGeometry(480, 22),
+      new THREE.MeshBasicMaterial({ map: captionMap, transparent: true, depthTest: false, depthWrite: false }),
+    );
+    this.caption.visible = false;
+    this.scene.add(this.caption);
   }
 
   resize(width: number, height: number): void {
@@ -137,10 +152,17 @@ export class SightView {
     if (half > 120) return;
     if (text !== this.captionText) {
       this.captionText = text;
-      if (this.caption) { this.caption.removeFromParent(); this.caption.geometry.dispose(); this.caption.material.map!.dispose(); this.caption.material.dispose(); }
-      this.scene.add(this.caption = writing(text, INK.amber, 14));
+      const c = this.captionCtx;
+      c.clearRect(0, 0, 480, 22);
+      c.font = `14px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.shadowColor = '#000'; c.shadowBlur = 5;
+      c.fillStyle = INK.amber;
+      for (let i = 0; i < 2; i++) c.fillText(text, 240, 11);
+      this.caption.material.map!.needsUpdate = true;
     }
-    this.put(this.caption!, at.x, at.y + half + 14);
+    this.put(this.caption, at.x, at.y + half + 14);
   }
 
   /** At the edge of the view, point the way to a destination that is out of sight. */

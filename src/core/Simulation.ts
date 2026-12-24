@@ -60,9 +60,23 @@ export class Simulation {
   private previous: { time: number; position: Vec3; attitude: Quat; refId: string };
 
   constructor(saved?: GameState) {
-    this.state = saved ?? this.newState();
+    this.state = saved && this.sanitize(saved) ? saved : this.newState();
     this.eph = this.system.ephemeris(this.state.time);
     this.previous = this.capture();
+  }
+
+  /** Reject saves whose core frame or berth no longer exists, and clear stale optional references. */
+  private sanitize(s: GameState): boolean {
+    const { system } = this;
+    if (!system.has(s.ship.refId)) return false;
+    if (s.docked && !system.has(s.docked)) return false;
+    if (s.landed && !system.has(s.landed.bodyId)) return false;
+    if (s.targetId && !system.has(s.targetId)) s.targetId = null;
+    if (s.docking && !system.has(s.docking.stationId)) s.docking = null;
+    if (s.scan && !system.has(s.scan.bodyId)) s.scan = null;
+    if (s.autopilot?.waypoint && !system.has(s.autopilot.waypoint.bodyId)) s.autopilot.waypoint = null;
+    if (s.autopilot && !s.targetId) s.autopilot = null;
+    return true;
   }
 
   private newState(): GameState {
@@ -801,8 +815,10 @@ export class Simulation {
     const { ship } = this.state;
     const position = shipGlobal(this.state, this.eph);
     const r = length(position);
-    const outward = dot(position, ship.velocity) / r;
-    return outward > 0 && r + outward ** 2 / (2 * specOf(ship).acceleration) > SYSTEM_EDGE;
+    if (r === 0) return false;
+    const outward = dot(position, shipGlobalVelocity(this.state, this.eph)) / r;
+    const accel = specOf(ship).acceleration * (ship.fuel > 0 ? 1 : LIMP);
+    return outward > 0 && r + outward ** 2 / (2 * accel) > SYSTEM_EDGE;
   }
 
   /** Stop a ship that is leaving the Solar System, so that nobody gets lost in the dark. */

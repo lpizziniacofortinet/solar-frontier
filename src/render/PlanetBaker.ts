@@ -273,7 +273,9 @@ export class PlanetBaker {
   }
 
   bake(id: string, isMoon: boolean, clouds = false): THREE.Texture {
-    const width = clouds ? this.width * 2 : isMoon && id !== 'moon' ? this.width / 2 : this.width;
+    const width = clouds
+      ? Math.min(this.width * 2, this.renderer.capabilities.maxTextureSize)
+      : isMoon && id !== 'moon' ? this.width / 2 : this.width;
     const target = new THREE.WebGLRenderTarget(width, width / 2, {
       depthBuffer: false, generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,

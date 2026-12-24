@@ -431,7 +431,7 @@ export function buildCockpit(materials: CockpitMaterials): CockpitParts {
           shop.rod('steel', [x, 0.018, 0.006], [x, 0.018, 0.0125], 0.039, 28, 0.0365);
           shop.rod('trim', [x, 0.018, 0.012], [x, 0.018, 0.0132], 0.0335, 28);
           for (let i = 0; i <= 10; i++) {
-            const a = (1.25 - i * 0.25) * Math.PI, r = i % 5 ? 0.0285 : 0.0265;
+            const a = (1.25 - i * 0.15) * Math.PI, r = i % 5 ? 0.0285 : 0.0265;
             shop.rod(k === 0 && i < 2 ? 'amber' : 'steel', [x + Math.cos(a) * r, 0.018 + Math.sin(a) * r, 0.0134], [x + Math.cos(a) * 0.0315, 0.018 + Math.sin(a) * 0.0315, 0.0134], 0.0008, 4);
           }
           shop.label(name as Label, x, -0.045, 0.021, 0.0092);

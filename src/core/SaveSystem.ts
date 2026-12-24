@@ -31,13 +31,21 @@ export function parse(text: string | null): GameState | null {
     const data = JSON.parse(text);
     const s = data?.state;
     if (data?.version !== SAVE_VERSION || !Number.isFinite(s?.time)) return null;
-    const p = s.ship?.position;
-    if (!p || ![p.x, p.y, p.z, s.ship.fuel, s.ship.hull, s.credits ?? 0].every(Number.isFinite)) return null;
+    const p = s.ship?.position, v = s.ship?.velocity, q = s.ship?.attitude;
+    if (!p || !v || !q || typeof s.ship.refId !== 'string'
+      || ![p.x, p.y, p.z, v.x, v.y, v.z, q.x, q.y, q.z, q.w, s.ship.fuel, s.ship.hull, s.credits ?? 0].every(Number.isFinite)) return null;
     // Defaults fill any field added since the save was written.
     const base = createState(s.time);
     // Ships used to turn round before braking.
     if (s.autopilot?.phase === 'flip') s.autopilot.phase = 'brake';
-    return { ...base, ...s, ship: { ...base.ship, ...s.ship }, ledger: { ...base.ledger, ...s.ledger }, guide: { ...base.guide, ...s.guide } };
+    const upgrades = s.ship.upgrades && typeof s.ship.upgrades === 'object' && !Array.isArray(s.ship.upgrades) ? s.ship.upgrades : {};
+    return {
+      ...base, ...s,
+      ship: { ...base.ship, ...s.ship, upgrades },
+      ledger: { ...base.ledger, ...s.ledger },
+      guide: { ...base.guide, ...s.guide },
+      missions: { ...base.missions, ...s.missions },
+    };
   } catch {
     return null;
   }

@@ -30,5 +30,8 @@ try {
   console.error(error);
   bar.parentElement!.remove();
   loading.classList.add('failed');
-  label.textContent = 'Solar Frontier needs WebGL 2. Turn on hardware acceleration in your browser settings, or try a current version of Chrome, Edge, Firefox or Safari.';
+  const hasWebGL2 = !!document.createElement('canvas').getContext('webgl2');
+  label.textContent = hasWebGL2
+    ? `Solar Frontier could not start: ${error instanceof Error ? error.message : String(error)}`
+    : 'Solar Frontier needs WebGL 2. Turn on hardware acceleration in your browser settings, or try a current version of Chrome, Edge, Firefox or Safari.';
 }

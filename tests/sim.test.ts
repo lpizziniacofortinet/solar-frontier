@@ -217,6 +217,17 @@ describe('saves', () => {
     const back = parse(serialize(sim.state))!;
     expect(back).toEqual(sim.state);
     for (const bad of [null, '', '{', '{}', '{"version":1,"state":{"time":1}}', '{"version":99}']) expect(parse(bad)).toBeNull();
+    // Missing or NaN velocity/attitude and null upgrades are handled safely.
+    const brokenVel = JSON.parse(serialize(sim.state));
+    brokenVel.state.ship.velocity.x = null;
+    expect(parse(JSON.stringify(brokenVel))).toBeNull();
+    const nullUpgrades = JSON.parse(serialize(sim.state));
+    nullUpgrades.state.ship.upgrades = null;
+    expect(parse(JSON.stringify(nullUpgrades))!.ship.upgrades).toEqual({});
+    // Unknown body references in an old save never crash startup.
+    const staleBody = parse(serialize(sim.state))!;
+    staleBody.ship.refId = 'planet-x';
+    expect(new Simulation(staleBody).state.ship.refId).toBe('earth');
   });
 });
 
@@ -297,9 +308,10 @@ it('brakes with the front thrusters, nose still on the destination', () => {
   sim.setTarget('mars');
   sim.toggleAutopilot();
   sim.setWarp(10_000);
-  let worst = 1, reverse = false;
+  let worst = 1, reverse = false, peakThrust = 0;
   run(sim, 100, () => {
     const { autopilot, ship } = sim.state;
+    peakThrust = Math.max(peakThrust, Math.abs(ship.thrust));
     if (autopilot && autopilot.phase === 'brake') {
       worst = Math.min(worst, dot(rotate(ship.attitude, vec(0, 0, -1)), normalize(sub(sim.eph.position.mars, shipGlobal(sim.state, sim.eph)))));
       if (ship.thrust < -0.5) reverse = true;
@@ -309,6 +321,7 @@ it('brakes with the front thrusters, nose still on the destination', () => {
   expect(sim.state.ship.refId).toBe('mars');
   expect(reverse).toBe(true);
   expect(worst).toBeGreaterThan(0.95);
+  expect(peakThrust).toBeLessThanOrEqual(1.01);
 });
 
 it('loads a flight saved in the middle of the old braking turn', () => {
