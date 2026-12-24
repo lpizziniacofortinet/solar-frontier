@@ -3,7 +3,7 @@ import { Simulation } from '../src/core/Simulation';
 import { serialize } from '../src/core/SaveSystem';
 import { radioTall, radioWide } from '../src/cockpit/RadioScreen';
 import { Painter } from '../src/cockpit/CockpitScreens';
-import { LINES, type Role, type Topic } from '../src/data/voices';
+import { ALIENS, FACES, LINES, type Topic } from '../src/data/voices';
 import { load } from '../src/sim/Inventory';
 import { add, lookAlong, normalize, scale, vec } from '../src/sim/math';
 import { YOU, makeCraft } from '../src/sim/Traffic';
@@ -39,7 +39,26 @@ const listen = (sim: Simulation, seconds = 40): string[] => {
 describe('the radio', () => {
   it('has a picture for every kind of speaker', () => {
     const files = Object.keys(import.meta.glob('../src/assets/faces/*.webp'));
-    for (const role of ['tower', 'docker', 'officer', 'police', 'pilot', 'pirate'] satisfies Role[]) for (const which of ['a', 'b']) expect(files).toContain(`../src/assets/faces/${role}-${which}.webp`);
+    const used = [...Object.values(FACES).flat(), ...Object.values(ALIENS).flat().map((a) => a.face)];
+    for (const face of used) expect(files).toContain(`../src/assets/faces/${face}.webp`);
+    expect(new Set(used).size).toBe(files.length);
+  });
+
+  it('has aliens at other stars, and none at home', () => {
+    const faces = (star: string) => {
+      const sim = new Simulation(), met = new Set<string>();
+      if (star !== 'sol') sim.travel(star);
+      for (let i = 0; i < 60; i++) for (const kind of ['pirate', 'trader'] as const) {
+        sim.radio.clear();
+        sim.radio.craft(makeCraft(`t.${i}`, kind, 'swallow', { mood: 'attack' }), 'shaken');
+        met.add(sim.radio.now!.from.face);
+      }
+      return met;
+    };
+    const strange = Object.values(ALIENS).flat().map((a) => a.face), home = faces('sol'), away = faces('alpha-centauri');
+    expect(strange.filter((f) => home.has(f))).toEqual([]);
+    expect(strange.filter((f) => away.has(f))).toEqual(strange);
+    for (const f of [...FACES.pirate, ...FACES.pilot]) { expect(home).toContain(f); expect(away).toContain(f); }
   });
 
   it('shows no words before the channel is open', () => {

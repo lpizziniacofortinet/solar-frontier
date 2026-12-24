@@ -1,4 +1,4 @@
-/** Who is heard on the radio. Each kind has two faces, in `src/assets/faces`. */
+/** Who is heard on the radio. */
 export type Role = 'tower' | 'docker' | 'officer' | 'police' | 'pilot' | 'pirate';
 
 /** Everyone has a name of their own kind, so that no two people in one conversation share it. */
@@ -10,6 +10,25 @@ export const SURNAMES: Record<Role, string[]> = {
   pilot: ['Marlowe', 'Dufresne', 'Osei', 'Hart', 'Calloway', 'Zielinski', 'Aoki', 'Reyes', 'Fenn', 'Larsen', 'Toure', 'Whitlock', 'Santoro', 'Bishara'],
   pirate: ['Voss', 'Crane', 'Mordaunt', 'Sable', 'Kestrel', 'Drago', 'Rook', 'Vane'],
 };
+
+/** Their pictures, in `src/assets/faces`. */
+export const FACES: Record<Role, string[]> = {
+  tower: ['tower-a', 'tower-b', 'tower-c', 'tower-d'],
+  docker: ['docker-a', 'docker-b', 'docker-c', 'docker-d'],
+  officer: ['officer-a', 'officer-b', 'officer-c'],
+  police: ['police-a', 'police-b', 'police-c', 'police-d'],
+  pilot: ['pilot-a', 'pilot-b', 'pilot-c', 'pilot-d'],
+  pirate: ['pirate-a', 'pirate-b', 'pirate-c', 'pirate-d'],
+};
+
+/** People who are not human. They live round other stars and are never met in the Solar System. */
+export const ALIENS: Partial<Record<Role, { face: string; names: string[] }[]>> = {
+  docker: [{ face: 'engineer', names: ['Skorrik', 'Thazz', 'Okkru', 'Grell'] }],
+  pilot: [{ face: 'medic', names: ['Luumea', 'Oolani', 'Sessiri', 'Nuvelle'] }],
+  pirate: [{ face: 'corsair', names: ['Krahaar', 'Skree', 'Tarrok', 'Ikkaru'] }, { face: 'hunter', names: ['Vorrgas', 'Drazhk', 'Zurrak', 'Morrgun'] }],
+};
+/** How many of them there are among those who call at another star. */
+export const ALIEN_SHARE = 0.4;
 
 /**
  * What they say. Each entry is one of several ways to say it: a list of lines, spoken one after the other.
@@ -36,6 +55,10 @@ export const LINES = {
     ['Clamps are on. If you carry {dear}, sell it here. We never have enough of it.'],
     ['There you are, {ship}. {cheap} is cheap today, and everyone is asking for {dear}.'],
   ],
+  dockedAlien: [
+    ['Human ship! Good. Your bolts are the right size for my small hands. {cheap} is cheap today.'],
+    ['Welcome to {place}. I have four arms and still no time. Bring {dear}, take {cheap}, mind the tail.'],
+  ],
   byHand: [
     ['By hand, and hardly a scratch! We had bets on that, you know. Welcome to {place}.'],
     ['Now that is how you dock a ship. Welcome to {place}, pilot.'],
@@ -57,6 +80,11 @@ export const LINES = {
     ['Morning, {ship}. {other} here, bound for {to}. Quiet out here today.'],
     ['{ship}, this is {other}. Nice looking ship. Mine is older than I am.'],
     ['{other} to {ship}. I have {load} for {to} and a pump that rattles. Fly well.'],
+  ],
+  passingAlien: [
+    ['Warm currents, {ship}. {other}, for {to}. Your kind always flies so straight. It is charming.'],
+    ['{ship}, this is {other}. I have {load} aboard. I am told humans will buy anything. Is it true?'],
+    ['{other} to {ship}. You came from the yellow star? So far, in so small a shell. Swim safely.'],
   ],
   bulletin: [
     ['Trade bulletin. {good} is wanted at {place}, at {price} credits a tonne.'],

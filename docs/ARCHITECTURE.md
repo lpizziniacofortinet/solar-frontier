@@ -66,7 +66,7 @@ Engine.advance
 | Draw calls | under 110 a frame in space, about 125 at a port and 140 beside a station, more with several ships close by |
 | Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
 | Texture memory | under 200 MB with the glow on at 1920×1080 |
-| Download | under 600 kB compressed, of which the twelve faces are about 150 kB. They are the only pictures |
+| Download | under 900 kB compressed, of which the 27 faces and the cover on the loading page are about 440 kB. They are the only pictures |
 
 How the design serves them:
 
@@ -168,6 +168,7 @@ How the design serves them:
 - **`RadioDesk` hears of things from the other desks** (`radio.craft(c, 'dry')`, `radio.docked(place, byHand)`) and turns them into calls. Only the pilot's answers change the flight, through the same commands as the keys.
 - **Calls have a weight.** Chatter gives way to anything, danger cuts in on everything else, and small talk that has waited 25 seconds is dropped. Its clock runs in cabin time, whatever the time setting.
 - The same person sits at the same station every time: names and faces follow from the id of the place or the ship. Nothing is saved.
+- Some of the people at other stars are aliens (`ALIENS` in `data/voices.ts`). There are none in the Solar System.
 - The set in the cabin shows the calls while the pilot can see it. Otherwise `InstrumentBand` draws the same picture at the top left, and upright beside the lower console.
 
 ## Ships

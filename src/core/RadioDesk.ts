@@ -1,16 +1,17 @@
 import { COMMODITIES, banned, commodity } from '../data/commodities';
 import { POWERS } from '../data/catalogue';
-import { LINES, type Role, SURNAMES, type Topic } from '../data/voices';
+import { ALIENS, ALIEN_SHARE, FACES, LINES, type Role, SURNAMES, type Topic } from '../data/voices';
 import { listing } from '../sim/Economy';
 import { length } from '../sim/math';
 import type { ActiveMission } from '../sim/Missions';
 import { hash, pick } from '../sim/random';
+import { HOME, starOf } from '../sim/Sector';
 import { specOf } from '../sim/Spacecraft';
 import type { Craft } from '../sim/Traffic';
 import { Desk } from './Desk';
 
 /** Somebody on the radio: a name, where they speak from, and which picture they have. */
-export interface Speaker { name: string; post: string; role: Role; face: string }
+export interface Speaker { name: string; post: string; role: Role; face: string; alien?: boolean }
 interface Line { from: Speaker; text: string }
 export interface Reply {
   text: string;
@@ -158,8 +159,14 @@ export class RadioDesk extends Desk {
 
   private get ship(): string { return specOf(this.state.ship).name.split(' ').pop()!; }
 
-  private speaker(role: Role, seed: string, post: string): Speaker {
-    return { role, post, name: pick(SURNAMES[role], `${seed}.name`), face: `${role}-${hash(`${seed}.face`) < 0.5 ? 'a' : 'b'}` };
+  /** `star` is where they live. */
+  private speaker(role: Role, seed: string, post: string, star = this.system.id): Speaker {
+    const aliens = star === HOME ? undefined : ALIENS[role];
+    if (aliens && hash(`${seed}.kind`) < ALIEN_SHARE) {
+      const { face, names } = pick(aliens, `${seed}.face`);
+      return { role, post, name: pick(names, `${seed}.name`), face, alien: true };
+    }
+    return { role, post, name: pick(SURNAMES[role], `${seed}.name`), face: pick(FACES[role], `${seed}.face`) };
   }
   /** The same people work at a place every time. */
   private at(place: string, role: Role = 'tower'): Speaker {
@@ -223,7 +230,7 @@ export class RadioDesk extends Desk {
     const trader = fleet.all.filter((c) => c.kind === 'trader' && c.mood === 'lane').sort((a, b) => fleet.gap(a) - fleet.gap(b))[0];
     if (trader && fleet.gap(trader) < 40 && state.warp.effective <= 10) {
       const place = trader.id.split('.')[1], who = this.aboard(trader), facts = this.voyage(trader);
-      if (hash(`who${this.rolls++}`) < 0.35 || !this.system.has(place)) return this.put(this.tell(who, 'passing', facts), Weight.Chatter, { about: trader.id });
+      if (hash(`who${this.rolls++}`) < 0.35 || !this.system.has(place)) return this.put(this.tell(who, who.alien ? 'passingAlien' : 'passing', facts), Weight.Chatter, { about: trader.id });
       const tower = this.at(place), lines = this.words('overheard', { ...facts, place: this.system.get(place).name });
       return this.put(lines.map((l) => { const [role, ...text] = l.split(':'), spoken = text.join(':'); return { from: role.toLowerCase() === 'tower' ? tower : who, text: spoken }; }), Weight.Chatter, { about: trader.id });
     }
@@ -305,7 +312,8 @@ export class RadioDesk extends Desk {
 
   docked(place: string, byHand: boolean): void {
     this.told = '';
-    this.put(this.tell(this.at(place, 'docker'), byHand ? 'byHand' : 'docked', { place: this.system.get(place).name, ...this.prices(place) }), Weight.Routine);
+    const who = this.at(place, 'docker');
+    this.put(this.tell(who, byHand ? 'byHand' : who.alien ? 'dockedAlien' : 'docked', { place: this.system.get(place).name, ...this.prices(place) }), Weight.Routine);
   }
 
   /** Something that a ship has to say, by what happened to it. */
@@ -328,7 +336,7 @@ export class RadioDesk extends Desk {
   job(m: ActiveMission, what: 'taken' | 'done' | 'failed'): void {
     const { system } = this, office = m.kind === 'bounty' || m.kind === 'escort' || m.kind === 'rescue' || m.kind === 'survey';
     const people = m.kind === 'passengers' || m.kind === 'race', role: Role = office ? 'officer' : people ? 'pilot' : 'docker';
-    const who = this.speaker(role, `${m.id}.client`, people ? (m.kind === 'race' ? 'A rival' : 'Your passenger') : system.get(m.from).name);
+    const who = this.speaker(role, `${m.id}.client`, people ? (m.kind === 'race' ? 'A rival' : 'Your passenger') : system.get(m.from).name, starOf(m.from));
     const goal = system.get(m.stops[0] ?? m.to).name, facts = { to: goal, tonnes: m.tonnes, good: m.good ? small(m.good) : '', quarry: m.quarry?.name ?? '', pay: cr(m.reward), time: spell(m.allowance) };
     if (what === 'failed') return this.put(this.tell(who, 'jobLate', facts), Weight.Routine);
     if (what === 'done') {
