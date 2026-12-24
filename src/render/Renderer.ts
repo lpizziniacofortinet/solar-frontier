@@ -16,6 +16,9 @@ import { AsteroidView } from './AsteroidView';
 import { CameraRig, SEAT } from './CameraRig';
 import { InstrumentBand } from './InstrumentBand';
 import { SightView } from './SightView';
+import { LENS, LandingDust, TIME } from './Effects';
+import { type Light, lampWork } from './Place';
+import { Glow } from './Glow';
 import { GroundView } from './GroundView';
 import { RockView } from './RockView';
 import { PortView } from './PortView';
@@ -85,12 +88,18 @@ export class Renderer {
   /** A dim light from behind the viewer, so that shaded sides keep their shape. */
   private readonly fill = new THREE.DirectionalLight(0x9fc0dc, 0.95);
   private readonly dust = new DustView();
+  private readonly landingDust = new LandingDust();
   /** Light from the sky, for ships and buildings on worlds with air. */
   private readonly skyLight = [new THREE.AmbientLight(0x9fb2c0, 0.35), new THREE.AmbientLight(0x9fb2c0, 0.5)];
   /** The ship's shadow on the ground close below it. */
   private readonly shade = new THREE.Mesh(new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.6 }));
   private readonly sun = new THREE.DirectionalLight(0xfff1de, 4.6);
   private readonly planetshine = new THREE.DirectionalLight(0xffffff, 0);
+  private readonly glow: Glow;
+  /** Glow and soft highlights; without them everything is drawn straight to the screen. */
+  effects = true;
+  /** The glow was given up, because frames were slow even at the lowest resolution. */
+  private spent = false;
   /** Resolution multiplier, lowered automatically when frames run long. */
   private quality = 1;
   private slow = 0;
@@ -98,6 +107,7 @@ export class Renderer {
 
   private constructor(gl: THREE.WebGLRenderer, private readonly system: SolarSystem, textures: Map<string, THREE.Texture>, clouds: THREE.Texture, width: number) {
     this.gl = gl;
+    this.glow = new Glow(gl);
     this.sky = new SkyView(gl, system.sun.radius);
     this.space.add(this.sky.group);
     for (const body of system.bodies) {
@@ -195,7 +205,10 @@ export class Renderer {
 
     const pixels = this.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
     for (const view of this.views) view.update(frame.eph, eye, pixels, this.neighbours(view.body));
-    for (const station of this.stations) station.update(frame.eph, eye, pixels, seconds);
+    for (const station of this.stations) station.update(frame.eph, eye, pixels, seconds, this.lit, dt);
+    lampWork();
+    LENS.value = pixels * this.gl.getPixelRatio();
+    TIME.value = seconds % 10_000;
     const near = this.stations.reduce((a, b) => (b.distance < a.distance ? b : a));
     this.traffic.update(near.distance < 40 && near instanceof StationView ? near : null, seconds);
     this.ground.update(frame.eph, eye);
@@ -206,6 +219,7 @@ export class Renderer {
     const low = isSolid(world.id) ? world : null;
     this.rocks.update(low, frame.eph, low && this.system.orientation(low, frame.eph), eye, normalize(scale(eye, -1)), sunSeen);
     this.throughAir(state, frame, eye);
+    this.lit = { ...this.air, seen: sunSeen };
     this.asteroids.group.visible = this.air.daylight < 0.4;
     this.sky.update(eye, sunSeen, this.gl.getPixelRatio(), this.air.daylight, this.air.sunlight);
 
@@ -230,6 +244,8 @@ export class Renderer {
     this.dust.mesh.position.copy(rig.camera.position);
     this.dust.update(speed > 0 ? new THREE.Vector3(v.x, v.y, v.z).divideScalar(speed) : new THREE.Vector3(0, 0, 1), speed, state.warp.effective, dt);
 
+    this.blowDust(state, frame, external, dt);
+
     this.cockpit.mapPane.visible = view.map;
     if (view.map) {
       this.map.update(frame.eph, frame.shipPosition, view.route, state.targetId, MAP_WINDOW.h, dt);
@@ -248,12 +264,23 @@ export class Renderer {
     this.gl.info.autoReset = false;
     this.gl.info.reset();
     this.gl.clear();
+    // Whatever is outside goes through the glow. The cabin does not, so that its screens stay crisp.
+    if (!this.effects) this.spent = false;
+    const glows = this.effects && !this.spent && this.glow.possible;
+    if (glows) this.glow.begin();
     this.gl.render(this.space, camera);
     this.gl.clearDepth();
     this.gl.render(this.outside, rig.camera);
+    if (external) {
+      this.gl.clearDepth();
+      this.gl.render(this.near, rig.camera);
+    }
+    if (glows) this.glow.end();
     if (!external) this.gl.render(this.sights.scene, this.sights.camera);
-    this.gl.clearDepth();
-    this.gl.render(this.near, rig.camera);
+    if (!external) {
+      this.gl.clearDepth();
+      this.gl.render(this.near, rig.camera);
+    }
     if (external && view.band) this.gl.render(this.sights.scene, this.sights.camera);
     this.gl.render(this.band.scene, this.band.camera);
   }
@@ -317,11 +344,29 @@ export class Renderer {
     this.shade.position.copy(n).multiplyScalar(-drop / METRE + 0.1);
   }
 
+  /** The engines blow dust about when the ship comes down on them. */
+  private blowDust(state: GameState, frame: Snapshot, external: boolean, dt: number): void {
+    const body = this.system.get(state.ship.refId), from = sub(frame.shipPosition, frame.eph.position[body.id]), r = length(from), up = scale(from, 1 / r);
+    let height = Infinity, loose = 1;
+    if (isSolid(body.id) && r < body.radius + HIGHEST) height = (r - groundRadius(body, up, this.system.orientation(body, frame.eph))) / METRE;
+    const site = state.docked ?? (state.docking?.site ? state.docking.stationId : null);
+    // Pads are swept, but never quite clean.
+    if (site && site !== body.id) { height -= PAD / METRE; loose = 0.75; }
+    const air = body.def.atmosphere?.[3] ?? 0, high = -dot(up, normalize(frame.shipPosition));
+    const color = new THREE.Color(body.def.color).lerp(new THREE.Color(1, 1, 1), 0.12).multiplyScalar(0.06 + 0.3 * this.air.daylight + 0.95 * Math.min(1, Math.max(0, high) * 3) * this.lit.seen).multiply(this.air.sunlight);
+    const down = !!state.docked;
+    this.landingDust.update(height, loose, down ? 0 : 1, new THREE.Vector3(up.x, up.y, up.z), Math.min(1, air * 2), color, dt);
+    // Seen from the seat, the ship's middle is somewhere else.
+    const home = external ? this.near : this.outside, { mesh } = this.landingDust;
+    if (mesh.parent !== home) home.add(mesh);
+  }
+
   private neighbours(body: CelestialBody): CelestialBody[] {
     return body.kind === 'moon' ? [body.parent!] : body.children.filter((c) => c.kind === 'moon' && c.radius > 5);
   }
 
   /** How bright the air round the ship is, and what it leaves of the Sun's colour. */
+  private lit: Light = { daylight: 0, sunlight: new THREE.Color(1, 1, 1), seen: 1 };
   private readonly air = { daylight: 0, sunlight: new THREE.Color() };
   /** The same sums as `sunThrough` in airShader.ts, for things that the planet shaders do not light. */
   private throughAir(state: GameState, frame: Snapshot, eye: Vec3): void {
@@ -331,8 +376,9 @@ export class Renderer {
     if (!under || !air || !under.shared.uInside.value.w) return;
     const from = sub(eye, frame.eph.position[under.body.id]), r = length(from), up = dot(scale(from, 1 / r), normalize(scale(eye, -1)));
     const high = Math.max(0, r / under.body.radius - 1), thick = Math.exp(-high / 0.006);
-    const column = (thick * 0.1 * air[3]) / (Math.max(up, 0) + 0.035), mean = (air[0] + air[1] + air[2]) / 3;
-    const [red, green, blue] = air.map((c) => Math.exp(-column * (c / mean) ** 2 * 1.15));
+    const column = (thick * 0.1 * air[3]) / (Math.max(up, 0) + 0.035), haze = air[3] > 0.99 && air[0] > air[2];
+    const share = air.slice(0, 3).map((c) => (haze ? 1 / c : c)), mean = (share[0] + share[1] + share[2]) / 3;
+    const [red, green, blue] = share.map((c) => Math.exp(-column * (c / mean) ** 2 * 1.15));
     this.air.sunlight.setRGB(red, green, blue);
     this.air.daylight = 0.97 * Math.min(1, air[3] * 3) * Math.min(1, thick * 1.6) * Math.max(0, Math.min(1, up * 5 + 0.7));
   }
@@ -375,7 +421,13 @@ export class Renderer {
     this.planetshine.color.set(ref.def.color);
     if (ref.kind === 'star') this.planetshine.intensity = 0;
     else this.planetshine.intensity = external ? Math.min(1.2, 5 * phase * (ref.radius / d) ** 2) : 0;
-    if (external) return;
+    const worldSize = ref.kind === 'star' ? 0 : Math.min(0.999, ref.radius / d);
+    const above = new THREE.Color(...(under?.body.def.atmosphere?.slice(0, 3) as [number, number, number] ?? [0, 0, 0])).multiplyScalar(0.75 * Math.min(1, sky * 1.6) * day);
+    if (external) {
+      this.ship.around.look(this.ship.group.quaternion, this.rig.camera.position, new THREE.Vector3(toSun.x, toSun.y, toSun.z), new THREE.Vector3(dir.x, dir.y, dir.z), worldSize,
+        new THREE.Color(ref.def.color).multiplyScalar(0.95 * phase * (worldSize > 0.95 ? sunSeen : 1)).multiply(this.air.sunlight), above);
+      return;
+    }
     // In the cabin this light comes through the windows, so the cabin's own materials work it out.
     this.cockpit.shine({
       sun: new THREE.Vector3(toSun.x, toSun.y, toSun.z), sunSeen,
@@ -423,6 +475,7 @@ export class Renderer {
     if (dt > 0.25) return; // the tab was hidden
     if (dt > 1 / 45) { this.slow += dt; this.fast = 0; } else if (dt < 1 / 57) { this.fast += dt; this.slow = Math.max(0, this.slow - dt); }
     if (this.slow > 1.5 && this.quality > 0.62) { this.quality = Math.max(0.62, this.quality - 0.15); this.slow = 0; this.resize(); }
+    if (this.slow > 5) { this.spent = true; this.slow = 0; }
     if (this.fast > 20 && this.quality < 1) { this.quality = Math.min(1, this.quality + 0.15); this.fast = 0; this.resize(); }
   }
 }

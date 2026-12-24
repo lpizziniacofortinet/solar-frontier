@@ -12,6 +12,8 @@ vec3 sunThrough(float high, float up, vec4 air) {
   float dip = up + sqrt(max(2.0 * high, 0.0));
   float column = exp(-high / ${AIR_SCALE}) * 0.10 * air.a / (max(up, 0.0) + 0.035 + 0.5 * max(-dip, 0.0));
   vec3 share = air.rgb / dot(air.rgb, vec3(0.3333));
+  // The thick orange haze of Venus and Titan swallows blue instead of scattering it away.
+  if (air.a > 0.99 && air.r > air.b) share = (1.0 / share) / dot(1.0 / share, vec3(0.3333));
   return exp(-column * share * share * 1.15) * smoothstep(-0.10, 0.05, dip);
 }
 /**

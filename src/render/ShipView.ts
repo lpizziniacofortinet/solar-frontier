@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { type Finish, Surroundings, lit, weathered } from './weather';
 import { plating, wrapPanels } from './plating';
 
 /** Builds flat-shaded geometry from quads given as four corners, anticlockwise from outside. */
@@ -91,16 +92,18 @@ export class ShipView {
   private readonly radiators: THREE.MeshStandardMaterial;
   private readonly engineLight = new THREE.PointLight(0x7fb8ff, 0, 40, 1.6);
   private level = 0;
+  /** What the hull reflects. */
+  readonly around = new Surroundings();
 
   constructor() {
     const { map, bump } = plating();
-    const material = (color: number, roughness: number, metalness: number, panels = true) => new THREE.MeshStandardMaterial({
+    const material = (color: number, roughness: number, metalness: number, panels = true, finish: Finish = { grime: 0.45, mirror: 0.03 }) => weathered(new THREE.MeshStandardMaterial({
       color, roughness, metalness, side: THREE.DoubleSide, flatShading: true,
       ...(panels && { map, bumpMap: bump, bumpScale: 1.2 }),
-    });
+    }), this.around, finish);
     const paint = material(0xfaf6ec, 0.55, 0.05), dark = material(0x86919a, 0.62, 0.3), trim = material(0xd8702c, 0.6, 0.05);
     const steel = material(0x8d979d, 0.42, 0.6, false), black = material(0x20262a, 0.8, 0.2, false);
-    const glass = new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.16, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true });
+    const glass = weathered(new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.12, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true }), this.around, { grime: 0.05, mirror: 0.16 });
     this.radiators = new THREE.MeshStandardMaterial({ color: 0x3a434a, roughness: 0.5, metalness: 0.3, emissive: 0xc8481c, emissiveIntensity: 0, side: THREE.DoubleSide });
     const add = (geometry: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = this.group) => {
       const mesh = new THREE.Mesh(wrapPanels(geometry), m);
@@ -195,7 +198,7 @@ export class ShipView {
     // Lights: cabin windows, navigation lights, strobes and landing lamps.
     const lamp = (color: number, x: number, y: number, z: number, size: number, glow: number) => {
       const holder = new THREE.Group();
-      holder.add(new THREE.Mesh(new THREE.SphereGeometry(size, 8, 6), new THREE.MeshBasicMaterial({ color })));
+      holder.add(new THREE.Mesh(new THREE.SphereGeometry(size, 8, 6), lit(color, 3)));
       const halo = glowSprite(color, 0.55);
       halo.scale.setScalar(glow);
       holder.add(halo);
@@ -208,7 +211,7 @@ export class ShipView {
     lamp(0xfff2d8, -1.55, -1.25, -16.5, 0.14, 1.4);
     lamp(0xfff2d8, 1.55, -1.25, -16.5, 0.14, 1.4);
     this.strobes.push(lamp(0xffffff, -5.25, 6.7, 15.3, 0.14, 3.4), lamp(0xffffff, 5.25, 6.7, 15.3, 0.14, 3.4), lamp(0xffffff, 0, -1.7, 9, 0.14, 3));
-    const windows = new THREE.MeshBasicMaterial({ color: 0xffdca0 });
+    const windows = lit(0xffdca0, 1.8);
     for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
       const w = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.42), windows);
       w.position.set(s * 2.77, 0.3, -12 + i * 0.85);
@@ -228,8 +231,8 @@ export class ShipView {
           // Standing shock diamonds, strongest near the nozzle.
           float diamonds = 1.0 + 0.7 * exp(-along * 3.5) * pow(0.5 + 0.5 * cos(along * 42.0), 3.0);
           float a = pow(1.0 - along, 1.5) * pow(vRim, 1.3) * flicker * diamonds * min(uLevel, 1.6);
-          vec3 c = mix(vec3(0.12, 0.34, 1.0), vec3(0.80, 0.93, 1.0), pow(1.0 - along, 3.0) * vRim);
-          gl_FragColor = vec4(c * a * 1.25, 1.0);
+          vec3 c = mix(vec3(0.20, 0.44, 1.0), vec3(0.86, 0.95, 1.0), pow(1.0 - along, 3.0) * vRim);
+          gl_FragColor = vec4(c * a * 2.3, 1.0);
         }`,
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
     }));
@@ -305,7 +308,7 @@ export class ShipView {
       f.scale.setScalar(RETROS[i][2] * (1.6 + 5.5 * Math.min(retro, 1.5)));
       f.material.opacity = 0.8 * Math.min(1, retro);
     });
-    const hot = new THREE.Color(0.85, 0.95, 1);
+    const hot = new THREE.Color(2.6, 3.1, 4);
     this.nozzles.color.setRGB(0.10, 0.17, 0.30).lerp(hot, Math.min(1, level * 1.4));
     this.retroNozzles.color.setRGB(0.07, 0.12, 0.17).lerp(hot, Math.min(1, retro * 1.4));
     this.engineLight.intensity = level * 60;

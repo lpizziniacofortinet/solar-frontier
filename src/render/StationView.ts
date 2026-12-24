@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CelestialBody } from '../sim/CelestialBody';
 import { glowSprite } from './ShipView';
-import { Kit, TURN, finishes, furnish } from './structures/Kit';
+import { type Light, Structure } from './Place';
+import { Kit, TURN } from './structures/Kit';
 import { STATION_DESIGNS, type StationDesign } from './structures/stations';
 import type { Ephemeris } from '../sim/SolarSystem';
 import { type Vec3, sub } from '../sim/math';
@@ -15,7 +16,7 @@ export class StationView {
   private readonly wheel = new THREE.Group();
   private readonly counter = new THREE.Group();
   private readonly design: StationDesign;
-  private built = false;
+  private readonly parts: Structure[] = [];
 
   constructor(readonly body: CelestialBody) {
     this.design = STATION_DESIGNS[body.id] ?? STATION_DESIGNS.meridian;
@@ -26,24 +27,26 @@ export class StationView {
   }
 
   private build(): void {
-    this.built = true;
-    const [still, spin, counter] = [new Kit(60), new Kit(60), new Kit(60)], materials = finishes(this.design.palette);
+    const [still, spin, counter] = [new Kit(60), new Kit(60), new Kit(60)], { palette } = this.design;
     this.design.draw(still, spin, counter);
-    furnish(this.group, still.merge(), materials);
-    furnish(this.wheel, spin.merge(), materials);
-    furnish(this.counter, counter.merge(), materials);
+    this.parts.push(new Structure(this.group, still, palette, false), new Structure(this.wheel, spin, palette, false), new Structure(this.counter, counter, palette, false));
   }
 
   /** The wheel turns on real time, so it never becomes a blur when time is accelerated. */
-  update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, seconds: number): void {
+  update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, seconds: number, light: Light, dt: number): void {
     const o = sub(eph.position[this.body.id], camera);
     this.distance = Math.hypot(o.x, o.y, o.z);
     this.group.visible = (0.3 / this.distance) * pixelsPerRadian > 0.4;
     if (!this.group.visible) return;
-    if (!this.built) this.build();
+    if (!this.parts.length) this.build();
     this.group.position.set(o.x, o.y, o.z);
     this.wheel.rotation.y = (seconds * TURN) / this.design.turn;
     this.counter.rotation.y = -this.wheel.rotation.y * 1.15;
+    const eye = new THREE.Vector3(o.x, o.y, o.z).multiplyScalar(-1000);
+    for (const part of this.parts) {
+      const turn = part.group === this.group ? this.group.quaternion : this.group.quaternion.clone().multiply(part.group.quaternion);
+      part.update(turn, eye, this.body, eph, light, dt);
+    }
   }
 }
 

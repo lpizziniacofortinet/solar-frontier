@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plated, wrapPanels } from '../plating';
+import { type Finish, type Surroundings, lit, weathered } from '../weather';
 
 /** The finishes a structure is made of. Each becomes one mesh. */
 export type Part =
@@ -9,6 +10,9 @@ export type Part =
 
 export type Point = [number, number, number];
 export type Geometry = Partial<Record<Part, THREE.BufferGeometry>>;
+
+/** Something that gives off steam, a jet of gas or a flame. `rise` is in metres a second, `size` in metres, `life` in seconds. */
+export interface Vent { at: Point; kind: 'steam' | 'jet' | 'fire'; rise: Point; size: number; life: number }
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const TURN = Math.PI * 2;
@@ -21,6 +25,7 @@ export class Kit {
   private readonly parts: Partial<Record<Part, THREE.BufferGeometry[]>> = {};
   private frame = new THREE.Matrix4();
   private count = 0;
+  readonly vents: Vent[] = [];
 
   /** `plate` is how many metres one sheet of hull plates covers. */
   constructor(private readonly plate: number) {}
@@ -29,6 +34,8 @@ export class Kit {
   add(part: Part, g: THREE.BufferGeometry, at?: THREE.Matrix4): void {
     const laid = part === 'soot' ? g.toNonIndexed() : wrapPanels(g, this.plate);
     if (part !== 'soot') (laid.attributes.uv as THREE.BufferAttribute).applyMatrix3(new THREE.Matrix3().makeTranslation((this.count * 0.37) % 1, (this.count * 0.61) % 1));
+    // Every window has a number of its own, by which it is bright or dim.
+    if (part === 'light') laid.setAttribute('seed', new THREE.BufferAttribute(new Float32Array(laid.attributes.position.count).fill(chance(this.count)), 1));
     this.count++;
     if (at) laid.applyMatrix4(at);
     (this.parts[part] ??= []).push(laid.applyMatrix4(this.frame));
@@ -41,6 +48,12 @@ export class Kit {
       new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(tip, turn, 0, 'YXZ')), new THREE.Vector3(1, 1, 1)));
     draw();
     this.frame = before;
+  }
+
+  /** Steam, a jet or a flame that starts at a point. */
+  vent(kind: Vent['kind'], x: number, y: number, z: number, rise: Point, size: number, life: number): void {
+    const at = new THREE.Vector3(x, y, z).applyMatrix4(this.frame), along = new THREE.Vector3(...rise).transformDirection(this.frame).multiplyScalar(Math.hypot(...rise));
+    this.vents.push({ at: at.toArray(), kind, rise: along.toArray(), size, life });
   }
 
   /** The same thing several times round the vertical axis. */
@@ -166,31 +179,40 @@ function stoneTexture(): THREE.CanvasTexture {
 
 const plain = (color: number, roughness: number, metalness: number, more: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true, ...more });
-const glow = (color: number) => new THREE.MeshBasicMaterial({ color });
 
-let common: Pick<Record<Part, THREE.Material>, 'steel' | 'panel' | 'glass' | 'garden' | 'field' | 'ice' | 'liquid' | 'white' | 'guide' | 'hot' | 'soot'> | null = null;
+/** How each finish takes dirt and reflects. */
+const WEAR: Partial<Record<Part, Finish>> = {
+  hull: { grime: 0.6 }, dark: { grime: 0.7 }, roof: { grime: 0.75 }, trim: { grime: 0.5 }, accent: { grime: 0.5 }, white: { grime: 0.35 },
+  steel: { grime: 0.45, mirror: 0.1 }, panel: { grime: 0.12, mirror: 0.08 }, glass: { grime: 0.08, mirror: 0.16 }, liquid: { grime: 0, mirror: 0.05, dusty: false },
+  garden: { grime: 0, mirror: 0.03 }, field: { grime: 0, rough: 0.5, dusty: false }, rock: { grime: 0.2, rough: 0.9 }, ice: { grime: 0.1, rough: 0.55, mirror: 0.02 },
+};
 
-/** The finishes for one place. Those without a colour of their own are shared by all. */
-export function finishes(p: Palette): Record<Part, THREE.Material> {
+let sooty: THREE.Texture | null = null;
+
+/** The finishes for one place, in the light of what is round it. */
+export function finishes(p: Palette, around: Surroundings): Record<Part, THREE.Material> {
   const leaves = (stone ??= stoneTexture());
-  common ??= {
+  const made: Record<Part, THREE.Material> = {
     steel: plain(0x8a949a, 0.45, 0.42),
-    panel: plain(0x1b3560, 0.28, 0.35),
-    glass: plain(0x1d4657, 0.14, 0.3, { emissive: 0x12313c, emissiveIntensity: 0.9 }),
+    panel: plain(0x1b3560, 0.24, 0.35),
+    glass: plain(0x1d4657, 0.12, 0.3, { emissive: 0x12313c, emissiveIntensity: 0.9 }),
     garden: plain(0x3d5f38, 0.22, 0.05, { map: leaves, emissive: 0x5c8a3c, emissiveIntensity: 0.2, emissiveMap: leaves }),
     field: plain(0x5f7a34, 0.95, 0, { map: leaves }),
     ice: plain(0xcfe3ec, 0.35, 0, { emissive: 0x163240, emissiveIntensity: 0.4 }),
     liquid: new THREE.MeshStandardMaterial({ color: 0x0c0a08, roughness: 0.12, metalness: 0.1 }),
     white: plain(0xe6eaea, 0.55, 0.05),
-    guide: glow(0x74f0a4), hot: glow(0xff8a3c),
-    soot: new THREE.MeshBasicMaterial({ color: 0x0d0c0b, alphaMap: spot(), transparent: true, opacity: 0.4, depthWrite: false }),
+    soot: new THREE.MeshBasicMaterial({ color: 0x0d0c0b, alphaMap: (sooty ??= spot()), transparent: true, opacity: 0.4, depthWrite: false }),
+    hull: plated(p.hull, 0.58, 0.12), dark: plated(p.dark ?? 0x616c73, 0.74, 0.18), roof: plated(p.roof ?? 0xa7afb0, 0.62, 0.15),
+    trim: plated(p.trim, 0.55, 0.05), accent: plated(p.accent, 0.55, 0.05), rock: plain(p.rock ?? 0x6f6a64, 0.95, 0, { map: leaves }),
+    light: lit(p.light, 2.4, true), guide: lit(0x74f0a4, 2.6), hot: lit(0xff7a2c, 3.4),
   };
-  return {
-    ...common,
-    hull: plated(p.hull, 0.62, 0.1), dark: plated(p.dark ?? 0x616c73, 0.78, 0.15), roof: plated(p.roof ?? 0xa7afb0, 0.65, 0.15),
-    trim: plated(p.trim, 0.6, 0.05), accent: plated(p.accent, 0.6, 0.05), rock: plain(p.rock ?? 0x6f6a64, 0.95, 0, { map: leaves }), light: glow(p.light),
-  };
+  for (const [part, wear] of Object.entries(WEAR)) weathered(made[part as Part] as THREE.MeshStandardMaterial, around, wear);
+  return made;
 }
+
+/** The colours that lamps and hot parts throw on what is near them. */
+export const glowOf = (p: Palette): Record<string, THREE.Color> =>
+  ({ light: new THREE.Color(p.light), guide: new THREE.Color(0x74f0a4), hot: new THREE.Color(0xff7a2c) });
 
 /** Turn joined shapes into meshes. */
 export function furnish(group: THREE.Group, geometry: Geometry, materials: Record<Part, THREE.Material>): void {

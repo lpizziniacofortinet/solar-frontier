@@ -30,7 +30,7 @@ export class SkyView {
         varying vec3 vColor;
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
-          gl_FragColor = vec4(vColor * (exp(-d * d * 7.0) * 1.25) * smoothstep(1.0, 0.7, d), 1.0);
+          gl_FragColor = vec4(vColor * (exp(-d * d * 7.0) * 1.6) * smoothstep(1.0, 0.7, d), 1.0);
           #include <colorspace_fragment>
         }`,
       // Not marked transparent, so that three.js draws the stars before the planets.
@@ -87,7 +87,7 @@ export class SkyView {
         void main() {
           #include <logdepthbuf_fragment>
           float limb = pow(max(vFacing, 0.0), 0.45);
-          gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.97, 0.9), limb) * mix(uTint, vec3(1.0), 0.15), 1.0);
+          gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.97, 0.9), limb) * mix(uTint, vec3(1.0), 0.15) * 9.0, 1.0);
           #include <colorspace_fragment>
         }`,
     }));
@@ -109,7 +109,7 @@ export class SkyView {
           float r = length(vP);
           float edge = smoothstep(1.0, 0.3, r);
           float x = max(r / uDisc, 1.0);
-          float corona = 0.72 / (x * x) + 0.11 / x;
+          float corona = 0.95 / (x * x) + 0.11 / x;
           float a = atan(vP.y, vP.x);
           float rays = pow(abs(sin(a * 3.0 + 0.4)), 40.0) * 0.16 / x;
           gl_FragColor = vec4(uTint * vec3(1.0, 0.80, 0.55) * (corona + rays) * edge * uSeen, 1.0);

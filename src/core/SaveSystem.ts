@@ -17,10 +17,12 @@ export interface Settings {
   view: 'cockpit' | 'external';
   /** In the cockpit the mouse looks round and the right button steers; or the other way about. */
   mouseSteers: boolean;
+  /** Glow round bright things, and softer highlights. */
+  effects: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings =
-  { sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false };
+  { sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true };
 
 export const serialize = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, state });
 

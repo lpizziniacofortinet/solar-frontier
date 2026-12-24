@@ -173,6 +173,8 @@ const woomera: PortDesign = {
       k.lattice('accent', 16, 13, 104, 9, 1.5, -27, 6, 0);
       for (const y of [44, 68, 88]) { k.box('steel', 22, 2.4, 4, -12, y); k.box('accent', 3, 5, 6, -4, y); }
       k.tube('white', 8, 8, 62, 4, 42, 0, 20); k.tube('dark', 8.2, 8.2, 3, 4, 52, 0, 20); k.tube('trim', 8.2, 8.2, 8, 4, 28, 0, 20);
+      // Cold propellant boils off through the side of the tanks.
+      k.vent('steam', 12, 56, 2, [3.4, -1.2, 1], 5, 9); k.vent('steam', 4, 24, 9, [1.4, -1.6, 2.4], 6, 8); k.vent('steam', -4, 8, -6, [-3, 0.8, -2.4], 8, 10);
       k.add('white', new THREE.ConeGeometry(8, 24, 20), new THREE.Matrix4().makeTranslation(4, 85, 0));
       k.tube('dark', 5, 8.6, 6, 4, 9.6, 0, 16);
       k.at(4, 0, 0, 0, () => k.round(4, () => { k.tube('white', 3, 3, 34, 11, 27, 0, 12); k.add('trim', new THREE.ConeGeometry(3, 9, 12), new THREE.Matrix4().makeTranslation(11, 48.5, 0)); k.box('trim', 9, 12, 0.8, 13, 13); }, 0.5));
@@ -282,6 +284,7 @@ const chryse: PortDesign = {
     mast(k, 30, 63, -146, 20);
     // Water towers.
     for (const [x, z] of [[-240, -70], [-272, -92]]) { k.lattice('steel', 15, 11, 30, 4, 1.1, x, -1, z); k.tube('accent', 11, 11, 15, x, 36, z, 18); k.add('roof', new THREE.ConeGeometry(12, 6, 18), new THREE.Matrix4().makeTranslation(x, 46.5, z)); k.tube('dark', 11, 4, 5, x, 26.6, z, 18); }
+    k.vent('steam', 210, 14, -214, [1.8, 2.6, 0.6], 4, 11); k.vent('steam', 150, 12, -98, [1.8, 2.4, 0.6], 3, 9);
     // The Viking lander, on a plinth of its own with a ring of lights.
     k.at(-104, 0, 18, 0.3, () => {
       k.tube('rock', 17, 19, 3, 0, 0.4, 0, 24); k.ring('trim', 17, 0.6, 0, 2, 0, 32); k.round(8, () => block(k, 'light', 0.8, 1.2, 0.8, 15, 1.8, 0));
@@ -361,6 +364,7 @@ const conamara: PortDesign = {
       k.lattice('trim', 26, 7, 118, 11, 1.8, 0, 16, 0);
       k.box('steel', 12, 5, 12, 0, 136); k.beam('steel', [0, 138, 0], [0, 156, 0], 0.9);
       k.box('accent', 7, 9, 7, 0, 76); k.beam('dark', [0, 134, 0], [0, 8, 0], 1.1);
+      k.vent('jet', 0, 8, 26, [2, 13, 5], 4, 7); k.vent('jet', 24, 22, -22, [5, 11, -2], 3, 6);
       block(k, 'hull', 16, 11, 14, -20, 16, 14); k.windows(3, 4.4, 3, 3, -20, 23, 21.2, 2);
       for (let i = 0; i < 9; i++) k.beam('steel', [18, 17, -14 + i * 2.2], [10, 62, -14 + i * 2.2], 1);
       for (const y of [48, 90]) k.box('steel', 26 - y * 0.12, 1.2, 26 - y * 0.12, 0, y);
@@ -473,7 +477,8 @@ const kraken: PortDesign = {
     for (const [x, z, h, r] of [[116, -232, 62, 6], [134, -240, 48, 5], [152, -230, 74, 7], [170, -242, 40, 8]]) { k.tube('hull', r, r, h, x, h / 2, z, 14); k.dome('steel', r, x, h, z, 0.8, 14); for (let y = 12; y < h; y += 14) { k.ring('steel', r + 2, 0.5, x, y, z, 16, 5); k.tube('trim', r + 0.3, r + 0.3, 1, x, y + 4, z, 14); } k.beam('steel', [x + r + 1, 0, z], [x + r + 1, h + 3, z], 0.9); }
     k.beam('steel', [116, 50, -232], [152, 58, -230], 1.4, 6); k.beam('steel', [134, 40, -240], [170, 34, -242], 1.4, 6);
     k.lattice('steel', 10, 4, 96, 9, 0.9, 262, -1, -262); k.tube('dark', 1.6, 1.6, 104, 262, 51, -262, 8);
-    k.add('hot', new THREE.ConeGeometry(4, 17, 9), new THREE.Matrix4().makeRotationZ(-0.35).setPosition(265, 110, -262)); k.add('hot', new THREE.ConeGeometry(2.4, 11, 7), new THREE.Matrix4().makeRotationZ(-0.7).setPosition(268, 106, -260));
+    k.tube('hot', 2.4, 1.8, 3, 262, 104.5, -262, 10); k.vent('fire', 262, 106, -262, [4.5, 13, 0], 6.5, 1.9);
+    k.vent('steam', 152, 78, -230, [3, 2.6, 0], 4.5, 12);
     pipes(k, [-98, 30], [-66, 74], 4, 'hull'); pipes(k, [-66, 74], [120, 74], 4, 'hull'); pipes(k, [120, 74], [120, -96], 4, 'hull'); pipes(k, [140, -220], [140, -140], 3);
     stacks(k, 96, 104, 5, 6, 2, 3); hangar(k, 250, 120, 21, 60, -0.3);
     road(k, [0, -60], [0, -122], 12); road(k, [60, 6], [140, 26], 10); road(k, [-60, -10], [-98, -40], 10);

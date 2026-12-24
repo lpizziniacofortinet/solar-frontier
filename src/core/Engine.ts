@@ -126,6 +126,7 @@ export class Engine {
     for (const event of sim.events.splice(0)) this.hud.notify(event);
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
+    renderer.effects = this.settings.effects;
     renderer.draw(sim.state, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],

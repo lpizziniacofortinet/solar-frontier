@@ -193,7 +193,7 @@ void main() {
     if (raw < 0.05 && !sea) {
     float region = smoothstep(0.50, 0.72, fbm(n * 9.0 + 2.0, 5));
     float city = region * (smoothstep(0.72, 0.95, noise(n * 170.0)) + 0.5 * smoothstep(0.70, 0.95, noise(n * 340.0))) + 0.06 * region;
-    if (col.g < 0.22) lit += vec3(1.0, 0.62, 0.26) * city * smoothstep(0.02, -0.12, raw) * (1.0 - cloud) * 0.55;
+    if (col.g < 0.22) lit += vec3(1.0, 0.62, 0.26) * city * smoothstep(0.02, -0.12, raw) * (1.0 - cloud) * 1.1;
     }
     // Their sunward sides are bright and their far sides grey, most of all under a low Sun.
     float side = clamp((cloud - beyond * overcast) * 2.2, -0.55, 0.5);
@@ -211,7 +211,7 @@ void main() {
   }
   // A back-lit world far away keeps a dim disc, or it would vanish.
   lit = lit * uGain + texture2D(uMap, vUv).rgb * 0.22 * (uGain - 1.0);
-  gl_FragColor = vec4(min(lit, 1.0), 1.0);
+  gl_FragColor = vec4(min(lit, 5.0), 1.0);
   #include <colorspace_fragment>
 }`;
 

@@ -79,6 +79,7 @@ export class Menu {
     toggle('A and D roll instead of turn', () => settings.sideKeys === 'roll', (v) => { settings.sideKeys = v ? 'roll' : 'yaw'; });
     toggle('Mouse steers in the cockpit, right button looks', () => settings.mouseSteers, (v) => { settings.mouseSteers = v; });
     toggle('Invert mouse pitch when steering', () => settings.invertY, (v) => { settings.invertY = v; });
+    toggle('Glow and soft highlights (turn off on a slow computer)', () => settings.effects, (v) => { settings.effects = v; });
     const label = el('label', 'range', 'Mouse sensitivity', options);
     const range = el('input', '', '', label);
     range.type = 'range';

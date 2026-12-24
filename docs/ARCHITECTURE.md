@@ -51,17 +51,19 @@ Engine.advance
 | --- | --- |
 | Frame rate | 60 fps at 1920×1080 on a mid-range desktop GPU |
 | Simulation | under 2 ms a frame at any time setting |
-| Draw calls | under 100 a frame |
+| Draw calls | under 110 a frame in space, about 125 at a port |
 | Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
-| Texture memory | under 150 MB |
-| Download | under 350 kB compressed, with no image files |
+| Texture memory | under 200 MB with the glow on at 1920×1080 |
+| Download | under 370 kB compressed, with no image files |
 
 How the design serves them:
 
 - Planet surfaces are drawn once at start-up into textures by the GPU, then sampled.
 - Bodies and stations too small to see are skipped.
-- There are no post-processing passes. The Sun's glow is one quad and atmospheres are one
-  shell each with eight samples.
+- Everything outside the cabin is drawn once into a picture that can hold light brighter than white (`render/Glow.ts`). A chain of
+  nine small passes adds the glow and rolls off the highlights. The cabin and its screens are drawn afterwards, straight to the
+  canvas. The glow can be turned off in the settings, and then there is no extra pass at all.
+- Atmospheres are one shell each with eight samples.
 - The ship has a shadow map, and so does a station within 12 km. Eclipses, moon shadows and ring shadows are calculated.
 - If frames stay slow, the renderer lowers its resolution in steps to about 60%, which keeps the screens readable, and raises it again later.
 
@@ -91,6 +93,13 @@ How the design serves them:
 - **Every station and port has its own design**: `render/structures/stations.ts` and `ports.ts`, drawn with the shapes in `Kit.ts`.
   A place is built when it first comes into sight, and becomes one mesh for each finish. To add one, add its body to
   `data/stations.ts` and a design under the same id. `tests/structures.test.ts` checks that berths and pads stay clear.
+- **Lamplight** (`structures/Bounce.ts`). When a place is built, a coarse grid round it is filled with the light of its windows and
+  lamps and with how closed in each spot is. It is worked out over many frames, 3 ms at a time, and fades in when it is done.
+- **Wear and reflections** (`render/weather.ts`) are shader code added to standard materials: finer plates, streaks of dirt, dust at
+  the foot of walls, and a reflection of the sky and the nearest world that is calculated and not drawn. `render/Place.ts`
+  tells each structure where the Sun and its world are.
+- `render/Effects.ts` holds the small moving things: warning lights, which find the outermost points of a structure by themselves,
+  steam and the flare (`Kit.vent`), and landing dust. Each is one draw call of point sprites.
 - `render/plating.ts` is one sheet of hull plates, shared by the ship, the stations and the ports.
 
 ## Stations and trading

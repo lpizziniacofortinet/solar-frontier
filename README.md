@@ -66,6 +66,9 @@ hollowed asteroid at Tharsis, Galileo's round fuel tanks and the science ring at
 a Moon mine with a launch rail, the old domes of Chryse, a mine under an awning, an ice drill, terraces for resting crews
 and a methane harbour.
 
+Windows and lamps glow and light the walls round them, hulls show dirt and reflect the world below, warning lights blink, and
+engines blow up dust as you land. On a slow computer, turn off "Glow and soft highlights" in the settings.
+
 Prices drift from day to day, and large orders move them against you. To wait for a better price,
 stay docked and speed up time. Stations also sell fuel and repair the hull. If you run out of fuel,
 the engines still give 15% power, so you can always limp home. Losing the ship costs you its cargo.
