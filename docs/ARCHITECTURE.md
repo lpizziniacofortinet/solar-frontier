@@ -194,6 +194,8 @@ How the design serves them:
   frame of reference; the world they stand on is. The game levels the ground round them.
 - `sim/Surface.ts` holds the turning ground frame, instruments and ground avoidance; `sim/Landing.ts` the landing computer.
 - Time runs at normal speed while a missile flies, pirates attack or the police check the hold (`TimeControl.ts`).
+- Saves may come from strangers, so `parse()` hands them to `core/SaveCheck.ts`, which copies known fields of the right kind and within bounds, and nothing else. **A new field of `GameState` has to be added there**; the types will say so.
+- Text reaches the page only through `textContent` and the canvas. The game makes no network requests of its own.
 - `GameState.landed` keeps the ship's place in the world's own axes, so it stays put at any time setting.
 
 ## What could come next

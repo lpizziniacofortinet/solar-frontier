@@ -1,5 +1,6 @@
 import type { GameState } from '../core/GameState';
 import { SLOTS, type Settings, loadSlot, saveSettings } from '../core/SaveSystem';
+import { LONGEST } from '../core/SaveCheck';
 import type { SolarSystem } from '../sim/SolarSystem';
 import { el, formatDate } from './format';
 import { type Gamepad, MOTIONS, PRESSES, type PadMap, type Source } from './Gamepad';
@@ -151,7 +152,7 @@ export class Menu {
     }
     const file = el('input', '', '', row);
     file.type = 'file'; file.accept = '.json,.txt,application/json'; file.hidden = true;
-    file.addEventListener('change', () => { void file.files?.[0]?.text().then(open, () => say('That file could not be read.')); });
+    file.addEventListener('change', () => { const chosen = file.files?.[0]; if (chosen && chosen.size > LONGEST) return say('That is not a Solar Frontier flight.'); void chosen?.text().then(open, () => say('That file could not be read.')); });
     button(row, 'Load a file', () => file.click());
     button(row, 'Paste text', () => {
       const box = el('textarea', '', '', flights);

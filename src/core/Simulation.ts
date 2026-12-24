@@ -125,11 +125,12 @@ export class Simulation {
     if (s.star && !starNamed(s.star)) s.star = null;
     if (s.jump && !starNamed(s.jump.to)) s.jump = null;
     if (!system.has(s.ship.refId) || !SPACECRAFT[s.ship.specId]) return false;
-    if (s.docked && !system.has(s.docked)) return false;
-    if (s.landed && !system.has(s.landed.bodyId)) return false;
+    const berth = (id: string) => system.has(id) && system.get(id).isStation;
+    if (s.docked && !berth(s.docked)) return false;
+    if (s.landed && !(system.has(s.landed.bodyId) && isSolid(s.landed.bodyId))) return false;
     if (s.targetId && !system.has(s.targetId)) s.targetId = null;
-    if (s.docking && !system.has(s.docking.stationId)) s.docking = null;
-    if (s.clearance && !system.has(s.clearance)) s.clearance = null;
+    if (s.docking && !berth(s.docking.stationId) && !(s.docking.site && system.has(s.docking.stationId) && isSolid(s.docking.stationId))) s.docking = null;
+    if (s.clearance && !berth(s.clearance)) s.clearance = null;
     if (s.rock && !rockAt(s.rock)) s.rock = null;
     s.rigs = s.rigs.filter((r) => known(r.bodyId));
     s.craft = s.craft.filter((c) => SPACECRAFT[c.ship?.specId] && c.ship.refId === s.ship.refId);

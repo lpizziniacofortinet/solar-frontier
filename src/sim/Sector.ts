@@ -17,6 +17,14 @@ export const HOME = 'sol';
 /** Worlds of other stars are called `<star>:<letter>`, so the name alone tells where something is. */
 export const starOf = (id: string): string => (id.includes(':') ? id.slice(0, id.indexOf(':')) : starNamed(id) ? id : HOME);
 
+/** Whether there is a world, station or star of this name anywhere. */
+export const isPlace = (id: string): boolean => {
+  const star = starOf(id);
+  if (!starNamed(star)) return false;
+  const { bodies, stations } = chartOf(star);
+  return bodies.some((b) => b.id === id) || stations.some((s) => s.body.id === id);
+};
+
 const places = new Map(STARS.map((s) => [s.id, scale(equatorialToSim(s.at[0] * 15, s.at[1]), s.at[2])]));
 /** Where a star is, in light-years from the Sun and along the simulation's axes. */
 export const placeOf = (starId: string): Vec3 => places.get(starId)!;
