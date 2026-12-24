@@ -24,6 +24,8 @@ The brief's module names, and where each one lives:
 | Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
 | Marks on the windshield, instruments in the outside view | `render/SightView.ts`, `render/InstrumentBand.ts` |
 | Title, help and settings | `ui/Menu.ts` |
+| Sound | `audio/Sound.ts` makes it, `audio/cues.ts` decides from two moments of the game what is heard |
+| Input | `ui/Input.ts` keyboard and mouse, `ui/Gamepad.ts` controllers and joysticks |
 | SaveSystem | `core/SaveSystem.ts` |
 | Stations | `sim/Stations.ts` (docking computer), `render/StationView.ts`, `render/PortView.ts`, `render/structures/`, `cockpit/pages/TradePage.ts` |
 | Economy, Inventory | `sim/Economy.ts`, `sim/Inventory.ts` |
@@ -33,10 +35,12 @@ The brief's module names, and where each one lives:
 
 ```
 Engine.advance
-  Input.read              keyboard and mouse to ControlInput
+  Gamepad.poll            sticks and buttons of a controller
+  Input.read              keyboard, mouse and controller to ControlInput
   Simulation.tick  x n    fixed 1/60 s: time limit, attitude, 1 to 64 integration steps
   Simulation.snapshot     blend the last two ticks
   CockpitHUD.update       repaint the displays whose contents changed
+  Sound.update            engine, air and cabin follow the state; single sounds from what changed
   Renderer.draw           1. the 3D map, to a texture, while its page is open
                           2. space, in km, camera at the origin
                           3. dust, then the sighting marks

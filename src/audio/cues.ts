@@ -1,0 +1,59 @@
+import type { Simulation } from '../core/Simulation';
+import { airDensity } from '../sim/Atmosphere';
+import { length, normalize, dot } from '../sim/math';
+
+/** Everything about a moment in the game that can be heard. Plain numbers, so that it can be tested without sound. */
+export interface Scene {
+  /** Main engine, 0 to 3; and the front thrusters. */
+  engine: number;
+  retro: number;
+  /** Turn rate in rad/s about each axis. */
+  turn: [number, number, number];
+  /** 0 to 1: how loud the air is over the hull. */
+  wind: number;
+  /** Progress of a scan, or null. */
+  scan: number | null;
+  approach: boolean;
+  berth: string | null;
+  autopilot: boolean;
+  target: string | null;
+  surveys: number;
+  fuel: number;
+  hull: number;
+  /** Seconds until the ship meets the ground at this rate of descent; Infinity when it is safe. */
+  impact: number;
+}
+
+export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty';
+/** Something that struck the ship, and how hard, from 0 to 1. */
+export interface Hit { hit: number }
+
+export function sceneOf(sim: Simulation): Scene {
+  const { state } = sim, { ship } = state;
+  const body = sim.system.get(ship.refId), r = length(ship.position), w = ship.angularVelocity;
+  const speed = length(sim.drift), { surface } = sim, held = !!(state.docked || state.landed);
+  const falling = surface && !held && !state.docking ? -dot(sim.drift, normalize(ship.position)) : 0;
+  return {
+    engine: held ? 0 : Math.max(0, ship.thrust), retro: held ? 0 : Math.max(0, -ship.thrust), turn: [w.x, w.y, w.z],
+    wind: held ? 0 : Math.min(1, Math.sqrt(airDensity(body, r)) * Math.min(1, speed / 1.6)),
+    scan: state.scan?.progress ?? null, approach: !!state.docking && state.docking.phase !== 'launch',
+    berth: state.docked ?? (state.landed ? 'ground' : null), autopilot: !!state.autopilot, target: state.targetId,
+    surveys: Object.keys(state.surveys).length, fuel: ship.fuel, hull: ship.hull,
+    impact: surface && falling > 0.05 ? surface.height / falling : Infinity,
+  };
+}
+
+/** The single sounds that belong to what changed between two moments. */
+export function cuesBetween(a: Scene, b: Scene, atStation: boolean): (Cue | Hit)[] {
+  const out: (Cue | Hit)[] = [];
+  if (b.autopilot && !a.autopilot) out.push('engage');
+  if (a.autopilot && !b.autopilot) out.push('disengage');
+  if (b.target && b.target !== a.target) out.push('lock');
+  if (a.scan !== null && b.scan === null && (b.surveys > a.surveys || a.scan > 0.97)) out.push('scanned');
+  if (b.berth && !a.berth) out.push(atStation ? 'clamp' : 'touchdown');
+  if (a.berth && !b.berth) out.push('release');
+  if (b.hull < a.hull) out.push({ hit: Math.min(1, 0.25 + (a.hull - b.hull) / 40) });
+  if (a.fuel >= 15 && b.fuel < 15) out.push('lowFuel');
+  if (a.fuel > 0 && b.fuel <= 0) out.push('empty');
+  return out;
+}

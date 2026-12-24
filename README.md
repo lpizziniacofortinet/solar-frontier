@@ -164,13 +164,22 @@ right arrows set the tonnes, **B** buys and **N** sells.
 | C / V | Cockpit / outside view. Pressed again, look straight ahead |
 | Mouse, right drag, wheel | Outside: steer, look round the ship, zoom |
 | L / O | Body labels / orbit lines |
+| N | Sound on / off (on the Trade page it sells) |
 | H or Esc | Help, settings and pause |
+
+**Controllers and joysticks** work as soon as you press a button on them. On a usual controller the left stick steers, the triggers
+thrust and reverse, the shoulder buttons roll and the right stick looks round. A docks and chooses, B stops and closes, X is the autopilot,
+Y targets what is ahead, and the cross changes the time and moves through lists. Every axis and button can be changed on the help page.
+The online page may not be allowed to read controllers; the file on your computer is.
+
+**Sound** is made by the game as it plays, with no recordings. Volume, music and mute are on the help page.
 
 **Flight assist** makes the ship fly where it points, holds it still when it stops, and
 cancels gravity. Switch it off for plain Newtonian flight: you keep drifting, and planets
 pull on you, so real orbits are possible.
 
 The game saves to the browser's local storage every ten seconds and when the tab closes.
+The help page also has three places to put a flight aside, and can write one to a file or to text and read it back.
 
 ## Development
 
@@ -182,7 +191,8 @@ src/
   data/    Planets and moons, stations, goods, upgrades, survey findings, bright stars, coastlines
   cockpit/ Cabin geometry and materials, head camera, displays, and what they show
   render/  Renderer, planet textures and shaders, sky, ship, cameras, asteroids, sighting marks, 3D map
-  ui/      Title and help page, input, number formats
+  audio/   Every sound, made with Web Audio, and what calls for each
+  ui/      Title and help page, keyboard, mouse and controller, number formats
 tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, upgrades, orbits, saves, cockpit sight lines, clear berths and pads
 docs/      Architecture and simulation reference
 ```

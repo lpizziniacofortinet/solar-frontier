@@ -27,7 +27,7 @@ import { isSolid, portSites } from '../sim/Terrain';
 import { DOCKING_RANGE, DOCKING_SPEED, DOCK_DISTANCE, dockingAxis, dockingGuidance } from '../sim/Stations';
 import { courseTo, guide, shipGlobal, shipGlobalVelocity, tripFuel } from '../sim/Navigation';
 import { type Ephemeris, SolarSystem } from '../sim/SolarSystem';
-import { LIMP, WAYFARER, specOf, noseOf } from '../sim/Spacecraft';
+import { LIMP, SPACECRAFT, WAYFARER, specOf, noseOf } from '../sim/Spacecraft';
 import { warpLimit } from '../sim/TimeControl';
 
 /** New games start here, with Mars a comfortable first trip away. */
@@ -68,7 +68,7 @@ export class Simulation {
   /** Reject saves whose core frame or berth no longer exists, and clear stale optional references. */
   private sanitize(s: GameState): boolean {
     const { system } = this;
-    if (!system.has(s.ship.refId)) return false;
+    if (!system.has(s.ship.refId) || !SPACECRAFT[s.ship.specId]) return false;
     if (s.docked && !system.has(s.docked)) return false;
     if (s.landed && !system.has(s.landed.bodyId)) return false;
     if (s.targetId && !system.has(s.targetId)) s.targetId = null;
@@ -91,6 +91,16 @@ export class Simulation {
     this.eph = this.system.ephemeris(this.state.time);
     this.previous = this.capture();
     this.events = [];
+  }
+
+  /** Carry on with another saved flight. Returns false, and changes nothing, when it cannot be flown. */
+  load(saved: GameState): boolean {
+    if (!this.sanitize(saved)) return false;
+    this.state = saved;
+    this.eph = this.system.ephemeris(saved.time);
+    this.previous = this.capture();
+    this.events = [];
+    return true;
   }
 
   /** Park beside a body with its sunlit side in view. */

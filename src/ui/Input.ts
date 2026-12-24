@@ -1,6 +1,7 @@
 import type { ControlInput } from '../core/GameState';
 import type { Settings } from '../core/SaveSystem';
 import { clamp } from '../sim/math';
+import { Gamepad } from './Gamepad';
 
 /** Mouse travel in pixels for full deflection. */
 const STICK_RANGE = 260;
@@ -9,13 +10,14 @@ const DEAD_ZONE = 0.05;
 const SPIKE = 400;
 
 /**
- * Keyboard and mouse. The mouse does two things in flight: it looks round, or it works as a stick,
+ * Keyboard, mouse and controller. The mouse does two things in flight: it looks round, or it works as a stick,
  * where moving it deflects and the deflection sets a turn rate. One is the rule and the right button
  * gives the other. In the cockpit the rule is looking; outside it is steering.
  * If the browser refuses to capture the pointer, holding a button and dragging does the same job.
  */
 export class Input {
   readonly stick = { x: 0, y: 0 };
+  readonly pad: Gamepad;
   /** False while the lower console or the menu is open. */
   enabled = false;
   /** Whether the bare mouse steers. */
@@ -34,6 +36,7 @@ export class Input {
   private start = { x: 0, y: 0 };
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly settings: Settings) {
+    this.pad = new Gamepad(settings.pad);
     window.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.code); });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.release());
@@ -112,13 +115,14 @@ export class Input {
     const x = this.enabled ? curve(this.stick.x) : 0;
     const y = this.enabled ? curve(this.stick.y) * (this.settings.invertY ? -1 : 1) : 0;
     const side = on('KeyA') - on('KeyD');
+    const none = { thrust: 0, pitch: 0, yaw: 0, roll: 0 }, pad = this.enabled ? this.pad.motion : none;
     const rolls = this.settings.sideKeys === 'roll';
     return {
-      thrust: on('KeyW') - on('KeyS'),
-      pitch: clamp(-y + on('ArrowUp') - on('ArrowDown'), -1, 1),
-      yaw: clamp(-x + on('ArrowLeft') - on('ArrowRight') + (rolls ? 0 : side), -1, 1),
-      roll: clamp(on('KeyQ') - on('KeyE') + (rolls ? side : 0), -1, 1),
-      boost: on('ShiftLeft', 'ShiftRight') === 1,
+      thrust: clamp(on('KeyW') - on('KeyS') + pad.thrust, -1, 1),
+      pitch: clamp(-y + on('ArrowUp') - on('ArrowDown') + pad.pitch, -1, 1),
+      yaw: clamp(-x + on('ArrowLeft') - on('ArrowRight') + (rolls ? 0 : side) - pad.yaw, -1, 1),
+      roll: clamp(on('KeyQ') - on('KeyE') + (rolls ? side : 0) - pad.roll, -1, 1),
+      boost: on('ShiftLeft', 'ShiftRight') === 1 || (this.enabled && this.pad.boost),
     };
   }
 }

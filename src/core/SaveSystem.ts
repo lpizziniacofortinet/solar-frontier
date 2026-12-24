@@ -1,3 +1,4 @@
+import { type PadSettings, padSettings } from '../ui/Gamepad';
 import { type GameState, createState } from './GameState';
 
 const KEY = 'solar-frontier.save';
@@ -19,10 +20,18 @@ export interface Settings {
   mouseSteers: boolean;
   /** Glow round bright things, and softer highlights. */
   effects: boolean;
+  sound: boolean;
+  /** 0 to 1. */
+  volume: number;
+  /** A tune while the docking computer flies. */
+  music: boolean;
+  /** Controllers and joysticks. */
+  pad: PadSettings;
 }
 
-export const DEFAULT_SETTINGS: Settings =
-  { sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true };
+const defaults = (): Settings =>
+  ({ sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true,
+    sound: true, volume: 0.6, music: true, pad: padSettings(null) });
 
 export const serialize = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, state });
 
@@ -63,11 +72,19 @@ function write(key: string, value: string): boolean {
 
 export const saveGame = (state: GameState): boolean => write(KEY, serialize(state));
 export const loadGame = (): GameState | null => parse(read(KEY));
+
+/** Flights put aside by the pilot, besides the one that saves itself. */
+export const SLOTS = 3;
+const slotKey = (slot: number) => `${KEY}.${slot}`;
+export const saveSlot = (slot: number, state: GameState): boolean => write(slotKey(slot), serialize(state));
+export const loadSlot = (slot: number): GameState | null => parse(read(slotKey(slot)));
+
 export const saveSettings = (s: Settings): boolean => write(SETTINGS_KEY, JSON.stringify(s));
 export function loadSettings(): Settings {
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(read(SETTINGS_KEY) ?? '{}') };
+    const saved = { ...defaults(), ...JSON.parse(read(SETTINGS_KEY) ?? '{}') };
+    return { ...saved, volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : 0.6, pad: padSettings(saved.pad) };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return defaults();
   }
 }

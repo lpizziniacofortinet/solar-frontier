@@ -1,6 +1,8 @@
 import { Simulation } from './Simulation';
-import { type Settings, loadGame, loadSettings, saveGame, saveSettings } from './SaveSystem';
-import { neutralControls } from './GameState';
+import { type Settings, loadGame, loadSettings, loadSlot, parse, saveGame, saveSettings, saveSlot, serialize } from './SaveSystem';
+import { type GameState, neutralControls } from './GameState';
+import { Sound } from '../audio/Sound';
+import { type Scene, cuesBetween, sceneOf } from '../audio/cues';
 import { TICK } from '../sim/constants';
 import { dot, normalize, sub } from '../sim/math';
 import { route } from '../sim/Navigation';
@@ -8,8 +10,9 @@ import { noseOf } from '../sim/Spacecraft';
 import { Renderer } from '../render/Renderer';
 import type { Hit } from '../cockpit/Cockpit';
 import { CockpitHUD } from '../cockpit/CockpitHUD';
-import type { PageName } from '../cockpit/ConsolePages';
+import { PAGES, type PageName } from '../cockpit/ConsolePages';
 import { el } from '../ui/format';
+import type { Press } from '../ui/Gamepad';
 import { Input } from '../ui/Input';
 import { Menu } from '../ui/Menu';
 
@@ -17,14 +20,22 @@ import { Menu } from '../ui/Menu';
 type Panel = 'none' | 'console' | 'menu';
 
 const AUTOSAVE_SECONDS = 10;
+/** Pixels of looking round a second with the stick of a controller held over. */
+const PAD_LOOK = 700;
 /** Drop simulated time instead of spiralling when the machine cannot keep up. */
 const MAX_TICKS_PER_FRAME = 6;
+
+/** Keys that work a switch, and so click. */
+const KEYS = new Set(['Tab', ...[...'MKIYUCVFRGPJZXTOL'].map((k) => `Key${k}`), 'Period', 'Comma', 'BracketLeft', 'BracketRight']);
+const PAGE_KEYS = /^(Digit[1-6]|Enter|Escape|Arrow\w+|Key[BN])$/;
 
 /** Connects simulation, renderer and interface, and runs the main loop. */
 export class Engine {
   readonly sim: Simulation;
   private readonly settings: Settings = loadSettings();
   private readonly input: Input;
+  readonly sound: Sound;
+  private heard: Scene | null = null;
   private readonly hud: CockpitHUD;
   /** What the pointer, or the middle of the view, is on. */
   private over: Hit | null = null;
@@ -52,6 +63,8 @@ export class Engine {
     this.sim = sim;
     renderer.showOrbits = this.settings.orbits;
     this.input = new Input(canvas, this.settings);
+    this.sound = new Sound(this.settings);
+    this.input.pad.onPress = (press) => this.onPad(press);
     const spoken = el('div', 'spoken', '', ui);
     spoken.setAttribute('role', 'status');
     this.hud = new CockpitHUD(renderer.cockpit.displays, sim, {
@@ -65,7 +78,10 @@ export class Engine {
     this.menu = new Menu(ui, this.settings, hasSave, {
       play: () => { this.started = true; if (sim.state.docked) this.openPage('trade'); else this.open('none'); this.wasDocked = sim.state.docked; },
       restart: () => { this.restart(); },
-    });
+      sound: () => { this.sound.apply(); if (this.settings.sound) this.sound.click(); },
+      saveSlot: (slot) => saveSlot(slot, sim.state), loadSlot: (slot) => { const saved = loadSlot(slot); return !!saved && this.resume(saved); },
+      text: () => serialize(sim.state), loadText: (text) => { const saved = parse(text); return !!saved && this.resume(saved); },
+    }, sim.system, this.input.pad);
     this.input.onLook = (dx, dy) => {
       if (renderer.rig.mode === 'cockpit') renderer.rig.head.look(dx, dy, this.settings.sensitivity); else renderer.rig.orbit(dx, dy);
     };
@@ -81,7 +97,9 @@ export class Engine {
     };
     window.addEventListener('resize', () => renderer.resize());
     window.addEventListener('keydown', (e) => this.onKey(e));
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
+    document.addEventListener('visibilitychange', () => { this.sound.sleep(document.hidden); if (document.hidden) this.save(); });
+    // Browsers allow sound only from a press.
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => this.sound.wake());
     window.addEventListener('pagehide', () => this.save());
     this.open('menu');
   }
@@ -100,6 +118,9 @@ export class Engine {
   advance(elapsed: number, seconds: number): void {
     const { sim, renderer } = this;
     const dt = Math.min(elapsed, 0.1);
+    this.input.pad.poll();
+    const { lookX, lookY } = this.input.pad.motion;
+    if ((lookX || lookY) && this.panel === 'none') this.input.onLook(lookX * PAD_LOOK * dt, lookY * PAD_LOOK * dt);
     sim.mapOpen = this.panel === 'console' && this.hud.console.page === 'map';
     if (this.panel !== 'menu') {
       sim.input = this.panel === 'none' ? this.input.read(dt) : neutralControls();
@@ -123,7 +144,9 @@ export class Engine {
     rig.mode = this.panel === 'menu' && !this.started ? 'external' : inConsole ? 'cockpit' : this.settings.view;
     rig.head.leaning = inConsole;
     this.input.steers = rig.mode === 'external' || this.settings.mouseSteers;
-    for (const event of sim.events.splice(0)) this.hud.notify(event);
+    const events = sim.events.splice(0);
+    for (const event of events) this.hud.notify(event);
+    this.listen(rig.mode === 'cockpit', events.some((e) => e.level === 'warn'), dt);
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
     renderer.effects = this.settings.effects;
@@ -133,6 +156,19 @@ export class Engine {
       band: this.panel === 'none', aiming: locked && rig.mode === 'cockpit', over: !!this.over,
     });
     this.point();
+  }
+
+  /** Let what happened since the last frame be heard. */
+  private listen(inside: boolean, warned: boolean, dt: number): void {
+    const { sound, sim } = this, paused = this.panel === 'menu';
+    const scene = sceneOf(sim);
+    if (this.heard && !paused) {
+      const place = sim.state.docked, cues = cuesBetween(this.heard, scene, !!place && sim.system.get(place).kind === 'station');
+      for (const cue of cues) sound.play(cue);
+      if (warned && !cues.some((c) => typeof c !== 'string' || c === 'lowFuel' || c === 'empty')) sound.alert();
+    }
+    this.heard = paused ? null : scene;
+    sound.update(scene, inside, paused, dt);
   }
 
   /** Light up what the pointer is on. */
@@ -159,7 +195,7 @@ export class Engine {
     if (!hit) return this.renderer.onBand(y);
     if (!this.reachable(hit)) { this.openPage(this.hud.console.page); return true; }
     this.pressed = hit;
-    hit.spot.run?.();
+    if (hit.spot.run) { this.sound.click(); hit.spot.run(); }
     this.hud.refresh();
     return true;
   }
@@ -213,13 +249,19 @@ export class Engine {
     }
     if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat && !e.code.startsWith('Arrow')) return;
+    this.command(e.code);
+  }
+
+  /** What a key does in flight or on a page. */
+  private command(code: string): void {
     const { sim, renderer } = this;
+    if (KEYS.has(code) || (this.panel === 'console' && PAGE_KEYS.test(code))) this.sound.click();
     if (this.panel === 'console') {
-      if (e.code === 'Escape') return this.open('none');
-      if (this.hud.console.key(e.code)) return this.hud.refresh();
+      if (code === 'Escape') return this.open('none');
+      if (this.hud.console.key(code)) return this.hud.refresh();
     }
     this.hud.refresh();
-    switch (e.code) {
+    switch (code) {
       case 'Tab': return this.openPage('nav');
       case 'KeyM': return this.openPage('map');
       case 'KeyK': return this.openPage('trade');
@@ -228,7 +270,7 @@ export class Engine {
       case 'KeyU': return this.openPage('systems');
       case 'KeyH': case 'Escape': return this.open('menu');
       case 'KeyC': case 'KeyV': {
-        const view = e.code === 'KeyC' ? 'cockpit' : 'external';
+        const view = code === 'KeyC' ? 'cockpit' : 'external';
         // Pressed again in the same view, the key looks straight ahead.
         if (renderer.rig.mode === view) renderer.rig.recentre();
         return this.look(view);
@@ -243,9 +285,29 @@ export class Engine {
       case 'KeyT': return this.targetAhead();
       case 'KeyO': this.settings.orbits = renderer.showOrbits = !this.settings.orbits; saveSettings(this.settings); return;
       case 'KeyL': this.settings.labels = !this.settings.labels; saveSettings(this.settings); return;
+      case 'KeyN': this.settings.sound = !this.settings.sound; saveSettings(this.settings); this.sound.apply();
+        this.hud.notify({ text: this.settings.sound ? 'Sound on' : 'Sound off', level: 'info' }); return;
       case 'Period': case 'BracketRight': return sim.changeWarp(1);
       case 'Comma': case 'BracketLeft': return sim.changeWarp(-1);
     }
+  }
+
+  /** A button of the controller: the same commands as the keys, by what is open. */
+  private onPad(press: Press): void {
+    if (this.panel === 'menu') { if (press === 'pause' || press === 'dock') this.menu.press(); return; }
+    if (press === 'pause') return this.open('menu');
+    const page = this.hud.console.page;
+    if (this.panel === 'console') {
+      const next = PAGES[(PAGES.findIndex(([id]) => id === page) + 1) % PAGES.length][0];
+      if (press === 'pages') return this.openPage(next);
+      const code = { dock: page === 'trade' ? 'KeyB' : 'Enter', autopilot: page === 'trade' ? 'KeyN' : 'KeyP', stop: 'Escape', target: 'KeyF',
+        faster: 'ArrowUp', slower: 'ArrowDown', scan: 'ArrowLeft', view: 'ArrowRight' }[press as string];
+      if (code) this.command(code);
+      return;
+    }
+    if (press === 'ahead') return this.renderer.rig.recentre();
+    this.command({ dock: 'KeyF', stop: 'KeyX', autopilot: 'KeyP', target: 'KeyT', pages: 'Tab', faster: 'Period', slower: 'Comma', scan: 'KeyR',
+      view: this.renderer.rig.mode === 'cockpit' ? 'KeyV' : 'KeyC' }[press as string]!);
   }
 
   private look(view: Settings['view']): void {
@@ -275,6 +337,18 @@ export class Engine {
       this.warnedSave = true;
       this.hud.notify({ text: 'This browser is blocking saves, so progress will be lost on closing', level: 'warn' });
     }
+  }
+
+  /** Carry on with a flight that was put aside. */
+  private resume(saved: GameState): boolean {
+    if (!this.sim.load(saved)) return false;
+    this.accumulator = 0;
+    this.started = true;
+    this.heard = null;
+    this.wasDocked = saved.docked;
+    if (saved.docked) this.openPage('trade'); else this.open('none');
+    this.save();
+    return true;
   }
 
   private restart(): void {
