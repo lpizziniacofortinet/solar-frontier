@@ -25,7 +25,7 @@ The brief's module names, and where each one lives:
 | Marks on the windshield, instruments in the outside view | `render/SightView.ts`, `render/InstrumentBand.ts` |
 | Title, help and settings | `ui/Menu.ts` |
 | SaveSystem | `core/SaveSystem.ts` |
-| Stations | `sim/Stations.ts` (docking computer), `render/StationView.ts`, `cockpit/pages/TradePage.ts` |
+| Stations | `sim/Stations.ts` (docking computer), `render/StationView.ts`, `render/PortView.ts`, `render/structures/`, `cockpit/pages/TradePage.ts` |
 | Economy, Inventory | `sim/Economy.ts`, `sim/Inventory.ts` |
 | Missions | `sim/Missions.ts` (job boards), `cockpit/pages/MissionsPage.ts`, `ui/missionText.ts` |
 
@@ -88,6 +88,9 @@ How the design serves them:
 - `render/airShader.ts` works out how much sunlight of each colour is left after its path through the air. Sunsets, the
   tint on clouds and ground, and the light in the cabin all come from it.
 - `render/RockView.ts` scatters stones in three sizes round a low camera. They are scenery: the ship cannot hit them.
+- **Every station and port has its own design**: `render/structures/stations.ts` and `ports.ts`, drawn with the shapes in `Kit.ts`.
+  A place is built when it first comes into sight, and becomes one mesh for each finish. To add one, add its body to
+  `data/stations.ts` and a design under the same id. `tests/structures.test.ts` checks that berths and pads stay clear.
 - `render/plating.ts` is one sheet of hull plates, shared by the ship, the stations and the ports.
 
 ## Stations and trading

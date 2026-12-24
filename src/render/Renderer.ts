@@ -120,7 +120,7 @@ export class Renderer {
     this.orbits = new OrbitLines(system);
     this.stationSun.castShadow = true;
     this.stationSun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.stationSun.shadow.camera, { left: -0.36, right: 0.36, top: 0.36, bottom: -0.36, near: 0.1, far: 1.4 });
+    Object.assign(this.stationSun.shadow.camera, { left: -0.42, right: 0.42, top: 0.42, bottom: -0.42, near: 0.1, far: 1.4 });
     this.stationSun.shadow.normalBias = 0.0015;
     this.space.add(this.orbits.group, this.traffic.group, this.stationSun, this.stationSun.target, this.skyLight[0]);
     this.map = new MapView(system, textures);

@@ -61,6 +61,11 @@ You start with 1,000 credits and a 20 tonne hold.
 | Galileo Station | Jupiter | Fuel, water | Food, electronics, machinery |
 | Huygens Station | Saturn | Water, fuel, rare metals | Almost everything made elsewhere |
 
+Every place looks like the work it does. In orbit: Meridian's two counter-turning wheels, the container yard at Tranquility, a
+hollowed asteroid at Tharsis, Galileo's round fuel tanks and the science ring at Huygens. On the ground: a spaceport with a runway,
+a Moon mine with a launch rail, the old domes of Chryse, a mine under an awning, an ice drill, terraces for resting crews
+and a methane harbour.
+
 Prices drift from day to day, and large orders move them against you. To wait for a better price,
 stay docked and speed up time. Stations also sell fuel and repair the hull. If you run out of fuel,
 the engines still give 15% power, so you can always limp home. Losing the ship costs you its cargo.
@@ -175,7 +180,7 @@ src/
   cockpit/ Cabin geometry and materials, head camera, displays, and what they show
   render/  Renderer, planet textures and shaders, sky, ship, cameras, asteroids, sighting marks, 3D map
   ui/      Title and help page, input, number formats
-tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, upgrades, orbits, saves, cockpit sight lines
+tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, upgrades, orbits, saves, cockpit sight lines, clear berths and pads
 docs/      Architecture and simulation reference
 ```
 

@@ -32,7 +32,7 @@ export const STATIONS: StationDefinition[] = [
   {
     body: { ...common, id: 'tharsis', name: 'Tharsis High', parent: 'mars',
       orbit: { a: 20428, e: 0, i: 0, L: 200, peri: 0, node: 0, period: 1.02596 },
-      note: 'Stationary above the Tharsis volcanoes. It exports rare metals.' },
+      note: 'Dug into a captured asteroid, stationary above the Tharsis volcanoes. It exports rare metals.' },
     needs: { food: 0.5, water: 0.3, industrial: -0.3, metals: -0.5, rare: -0.7, electronics: 0.45, machinery: 0.4, medical: 0.4, fuel: 0.2, science: 0.3 },
   },
   {
