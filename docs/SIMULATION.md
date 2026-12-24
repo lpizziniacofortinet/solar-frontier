@@ -152,6 +152,21 @@ Docking can be requested within 10 km at under 0.5 km/s. The port looks along th
 stays still while the wheel turns. The docking computer flies round the wheel if it has to, stops at a gate
 1.3 km out, lines up, and glides in at 0.12 km/s. Any thrust from the pilot cancels it.
 
+### By hand
+
+With clearance (F), the berth takes the ship when it is within 30 m along the way in and 16 m of the line, slower than 35 m/s, with the nose within
+about 12° of square. A pad takes it within 55 m of its centre, sinking at under 30 m/s and drifting at under 12 m/s, upright to within about 14°.
+Outside those limits the ship scrapes along or bumps, by the usual collision rules. Within 2 km the engines answer more gently.
+
+## Mining
+
+The belt's rocks are from about 1 km to nearly 20 km across and come as stony, metal, icy and rare "rich" ones. A rock gives a set number of tonnes
+by its size, and the laser reaches 1.5 km. The first laser cuts a tonne in 6 seconds, the second in 3. Flight assist stops the ship short of a
+rock ahead, and without it a hit costs hull like any other. Ships faster than 5 km/s are taken to be steered between the rocks.
+
+A rig's rate depends on the world's deposits and on the exact spot. Its bunker holds 30 t, or 8 t of rare metals. The ground under
+it runs out in time, and two rigs must stand 3 km apart.
+
 ## Economy
 
 Prices are calculated, not simulated step by step, so they are the same at any time setting:

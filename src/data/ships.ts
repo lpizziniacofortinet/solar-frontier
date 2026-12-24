@@ -10,7 +10,7 @@ const wayfarer: SpacecraftSpec = {
   turnRate: vec(0.9, 0.75, 1.6), turnResponse: 5,
   scanTime: 12, scanRange: 1, scanValue: 1,
   armour: 1, impactDamage: 18, safeImpact: 0.3, heatLimit: 1, hardpoints: 1,
-  autoDock: false, thrift: 1, scoop: 0,
+  autoDock: false, thrift: 1, scoop: 0, cutter: 0,
 };
 
 export const SHIPS: SpacecraftSpec[] = [

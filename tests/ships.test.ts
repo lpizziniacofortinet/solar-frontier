@@ -15,7 +15,7 @@ const run = (sim: Simulation, seconds: number, until: () => boolean = () => fals
 };
 const dockAt = (sim: Simulation, id: string) => {
   Object.assign(sim.state.ship, { refId: id, position: vec(2.5, 0, 0), velocity: vec() });
-  sim.dockOrLaunch();
+  sim.useComputer();
   expect(run(sim, 90, () => sim.state.docked === id)).toBe(true);
 };
 /** Level flight at a height and speed over a body. */

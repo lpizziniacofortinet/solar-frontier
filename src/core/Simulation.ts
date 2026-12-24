@@ -14,9 +14,12 @@ import {
 import {
   airDensity, coolSpeed, floorOf, heatAfter, isGiant, scoopRate, scoopingRadius, settledHeat, skims, slowed, turbulence,
 } from '../sim/Atmosphere';
+import { type Approach, CATCH, FINE_RANGE, LANE, approachTo, caught, clearanceRange, fineThrust, straighten } from '../sim/Approach';
+import { TOUCH_SPEED, rockAt, rocksRound, rockRadius } from '../sim/Asteroids';
 import { berth } from '../sim/Missions';
+import { type Rig } from '../sim/Rigs';
 import { cargoTonnes } from '../sim/Inventory';
-import { LANDING_SPEED, PORT_RANGE, landingGuidance, standingRadius } from '../sim/Landing';
+import { LANDING_SPEED, LANDING_RANGE, landingGuidance, standingRadius } from '../sim/Landing';
 import {
   type SurfaceFix, HIGHEST, LEGS, carry, groundGuard, groundRadius, heldFrame, isLow, landingSpot, levelWings, spinOf, surfaceFix,
 } from '../sim/Surface';
@@ -28,6 +31,7 @@ import { type Ephemeris, SolarSystem } from '../sim/SolarSystem';
 import { LIMP, SPACECRAFT, specOf, noseOf } from '../sim/Spacecraft';
 import { warpLimit } from '../sim/TimeControl';
 import { JobDesk } from './JobDesk';
+import { MinerDesk } from './MinerDesk';
 import { SurveyDesk } from './SurveyDesk';
 import { TradeDesk } from './TradeDesk';
 
@@ -75,6 +79,7 @@ export class Simulation {
   readonly trade = new TradeDesk(this);
   readonly jobs = new JobDesk(this);
   readonly surveyor = new SurveyDesk(this);
+  readonly miner = new MinerDesk(this);
   /** Controls after the station and the edge of the system have had their say. */
   private applied: ControlInput = neutralControls();
   /** Messages for the interface, which empties the list as it shows them. */
@@ -96,7 +101,10 @@ export class Simulation {
     if (s.landed && !system.has(s.landed.bodyId)) return false;
     if (s.targetId && !system.has(s.targetId)) s.targetId = null;
     if (s.docking && !system.has(s.docking.stationId)) s.docking = null;
-    if (s.scan && !system.has(s.scan.bodyId)) s.scan = null;
+    if (s.clearance && !system.has(s.clearance)) s.clearance = null;
+    if (s.rock && !rockAt(s.rock)) s.rock = null;
+    s.rigs = s.rigs.filter((r) => system.has(r.bodyId));
+    if (s.scan && !system.has(s.scan.bodyId) && s.scan.bodyId !== s.rock) s.scan = null;
     if (s.autopilot?.waypoint && !system.has(s.autopilot.waypoint.bodyId)) s.autopilot.waypoint = null;
     if (s.autopilot && !s.targetId) s.autopilot = null;
     return true;
@@ -148,6 +156,7 @@ export class Simulation {
   setTarget(id: string | null): void {
     const { state } = this;
     if (id !== null && !this.system.has(id)) return;
+    this.miner.select(null);
     if (state.targetId === id) return;
     if (state.docking) state.docking.thenAutopilot = false;
     if (state.autopilot) this.disengage('Autopilot off: destination changed');
@@ -179,6 +188,8 @@ export class Simulation {
       return this.say('Climbing clear of the ground first');
     }
     state.autopilot = { phase: 'align', waypoint: null };
+    state.clearance = null;
+    this.miner.stop();
     state.cruise = state.circling = false;
     state.stopping = false;
     state.guide.autopilot = true;
@@ -235,11 +246,28 @@ export class Simulation {
     if (state.docked || state.landed) return this.launch();
     if (state.docking) {
       if (state.docking.phase === 'launch') return;
-      const landing = !!state.docking.site;
+      const { site, stationId } = state.docking, byHand = !!state.clearance;
       state.docking = null;
-      state.stopping = true;
-      return this.say(landing ? 'Landing cancelled' : 'Docking cancelled', 'warn');
+      // A push on a thruster means that the pilot has already taken over.
+      state.stopping = !(this.input.slide || this.input.lift);
+      return this.say(byHand ? `You have the controls. Bring her in to ${system.get(stationId).name}, or press F for the computer.` : site ? 'Landing cancelled' : 'Docking cancelled', byHand ? 'info' : 'warn');
     }
+    const place = this.placeInRange;
+    if (place && state.clearance !== place) {
+      const { name } = system.get(place);
+      if (length(this.drift) > 3) return this.say(`${name}: request refused, slow down first (X)`, 'warn');
+      if (state.autopilot) state.autopilot = null;
+      state.clearance = place;
+      return this.say(`${name}: cleared to ${system.get(place).kind === 'port' ? 'land' : 'dock'}. Fly in by hand, or press F for the computer.`, 'good');
+    }
+    this.useComputer();
+  }
+
+  /** Let the computer take the ship in to the place in range, or down to the ground below. */
+  useComputer(): void {
+    const { state, system } = this;
+    if (this.berth) return;
+    state.clearance = this.placeInRange;
     const ref = system.get(state.ship.refId);
     if (this.canLand) return this.land();
     if (ref.kind !== 'station' || length(state.ship.position) > DOCKING_RANGE) {
@@ -251,6 +279,61 @@ export class Simulation {
     state.scan = null;
     state.docking = { stationId: ref.id, phase: 'gate', thenAutopilot: false };
     this.say(`${ref.name}: docking approved, hands off the controls`, 'good');
+  }
+
+  /** The station or port near enough to give clearance. */
+  get placeInRange(): string | null {
+    const { ship } = this.state, ref = this.system.get(ship.refId);
+    if (ref.kind === 'station') return length(ship.position) <= DOCKING_RANGE ? ref.id : null;
+    return this.canLand ? this.portInRange : null;
+  }
+
+  private approachOf(id: string): Approach {
+    const place = this.system.get(id);
+    return approachTo(place, this.state.ship, place.kind === 'port' ? this.system.orientation(place.parent!, this.eph) : null);
+  }
+
+  /** Where the ship is on its way in by hand, while it is cleared. */
+  get approach(): Approach | null {
+    const { state, system } = this, id = state.clearance;
+    if (!id || state.docked || state.landed) return null;
+    const place = system.get(id);
+    return state.ship.refId === (place.kind === 'port' ? place.parent!.id : id) ? this.approachOf(id) : null;
+  }
+
+  /** The approach, once the ship is close enough for the thrusters to take over from the main engines. */
+  get closeIn(): Approach | null {
+    const { state } = this;
+    if (!state.clearance || state.autopilot || state.docking || state.cruise || state.circling) return null;
+    const a = this.approach;
+    return a && a.distance < FINE_RANGE ? a : null;
+  }
+
+  /** Watch a hand-flown approach: let the clamps close, and let the clearance lapse when the ship leaves. */
+  private bringIn(): void {
+    const { state, system } = this, id = state.clearance;
+    if (!id || state.docking) return;
+    const a = this.approach;
+    if (!a || a.distance > clearanceRange(system.get(id)) * 1.3) {
+      state.clearance = null;
+      return this.say(`${system.get(id).name}: clearance withdrawn, you have left the approach`);
+    }
+    if (a.distance > FINE_RANGE || !caught(a)) return;
+    state.stopping = state.cruise = false;
+    state.career.byHand++;
+    if (a.port) return this.touchDown(id);
+    // The clamps draw the ship in over the last few metres.
+    state.docking = { stationId: id, phase: 'final', thenAutopilot: false };
+    this.say(`${system.get(id).name}: clamps have you. Nicely flown.`, 'good');
+  }
+
+  /** A bump against a berth, a pad or a rock, at a speed in km/s. */
+  private scrape(speed: number, what: string): void {
+    const { ship } = this.state, harm = Math.max(0, speed - CATCH.speed) * 70 * (specOf(ship).impactDamage / 18);
+    if (harm < 0.2) return;
+    ship.hull = Math.max(0, ship.hull - harm);
+    if (ship.hull <= 0) return this.loseShip(this.system.get(ship.refId), 'lost');
+    this.say(`Hit ${what}: hull ${Math.round(ship.hull)}%`, 'warn');
   }
 
   /** What the surface instruments read in low flight or on the ground. */
@@ -268,7 +351,7 @@ export class Simulation {
     const { ship } = this.state;
     const body = this.system.get(ship.refId);
     if (!isSolid(body.id)) return null;
-    let best: string | null = null, least = PORT_RANGE;
+    let best: string | null = null, least = LANDING_RANGE;
     for (const { id } of portSites(body.id, body.radius)) {
       const d = distance(ship.position, sub(this.eph.position[id], this.eph.position[body.id]));
       if (d < least) { least = d; best = id; }
@@ -276,14 +359,24 @@ export class Simulation {
     return best;
   }
 
-  private land(): void {
+  /** Come down beside one of the pilot's own rigs on the world below. */
+  landAt(rig: Rig): void {
+    const { state } = this;
+    if (state.landed && !state.docked && this.miner.nearRig === rig) return;
+    if (this.berth) return this.say('Take off first (F)', 'warn');
+    if (state.ship.refId !== rig.bodyId || !this.canLand) return this.say(`Fly to ${this.system.get(rig.bodyId).name} first`, 'warn');
+    state.clearance = null;
+    this.land(rig);
+  }
+
+  private land(toRig: Rig | null = null): void {
     const { state, system } = this;
     const { ship } = state;
     const body = system.get(ship.refId);
-    const portId = this.portInRange;
+    const portId = toRig ? null : this.portInRange, rig = toRig ?? (portId ? null : this.miner.rigInRange);
     const orientation = system.orientation(body, this.eph);
     const site = portId ? portSites(body.id, body.radius).find((p) => p.id === portId)!.dir
-      : landingSpot(body, normalize(rotate(conjugate(orientation), ship.position)));
+      : rig ? this.miner.beside(rig) : landingSpot(body, normalize(rotate(conjugate(orientation), ship.position)));
     if (!site) return this.say(`Only sea below. Fly on to land, or set course for a port on ${body.name}.`, 'warn');
     if (length(sub(ship.velocity, cross(spinOf(body), ship.position))) > LANDING_SPEED) return this.say('Too fast to land, slow down first (X)', 'warn');
     state.autopilot = null;
@@ -291,7 +384,7 @@ export class Simulation {
     state.assist = true;
     state.scan = null;
     state.docking = { stationId: portId ?? body.id, site, phase: 'gate', thenAutopilot: false };
-    this.say(portId ? `${system.get(portId).name}: landing approved, hands off the controls` : `Landing on ${called(body)}, hands off the controls`, 'good');
+    this.say(portId ? `${system.get(portId).name}: landing approved, hands off the controls` : `Landing ${rig ? 'beside your rig ' : ''}on ${called(body)}, hands off the controls`, 'good');
   }
 
   /** A landing in reverse, from wherever the ship is. */
@@ -303,6 +396,7 @@ export class Simulation {
 
   private launch(): void {
     const { state, system } = this;
+    state.clearance = null;
     if (state.landed) {
       state.docking = this.takeOff();
       state.docked = state.landed = null;
@@ -362,7 +456,7 @@ export class Simulation {
     if (input.thrust !== 0 && !state.autopilot && this.leavingSystem
       && dot(shipGlobal(state, this.eph), noseOf(state.ship)) * input.thrust > 0) input.thrust = 0;
     this.applied = input;
-    if (state.docking && state.docking.phase !== 'launch' && this.input.thrust !== 0) this.dockOrLaunch();
+    if (state.docking && state.docking.phase !== 'launch' && (this.input.thrust || this.input.slide || this.input.lift)) this.dockOrLaunch();
     if (state.docked || state.landed) state.stopping = false;
     const steering = Math.abs(input.pitch) + Math.abs(input.yaw) + Math.abs(input.roll) > 0.15;
 
@@ -377,6 +471,8 @@ export class Simulation {
     state.warp.reason = state.warp.requested > limit.max ? limit.reason : '';
 
     if (!state.autopilot && !held && !state.circling) stepAttitude(state.ship, input, state.assist, TICK);
+    const near = state.assist && !steering ? this.closeIn : null;
+    if (near) carry(state.ship, straighten(state.ship, near, TICK));
     this.level(input);
 
     const total = TICK * state.warp.effective;
@@ -399,6 +495,8 @@ export class Simulation {
     if (heading) turnTowards(state.ship, heading, TICK);
     this.noteVisits();
     this.surveyor.step();
+    this.miner.step();
+    this.bringIn();
     this.jobs.watch();
     this.holdInside();
   }
@@ -419,7 +517,7 @@ export class Simulation {
     const { state } = this;
     if (state.docked || state.landed) return true;
     return state.assist && !state.docking && !state.autopilot && !state.cruise
-      && !state.circling && this.applied.thrust === 0 && length(this.drift) < 1e-9;
+      && !state.circling && this.applied.thrust === 0 && !this.applied.slide && !this.applied.lift && length(this.drift) < 1e-9;
   }
 
   /** Velocity relative to what flight assist holds still in: the ground when low, the reference body otherwise. */
@@ -469,8 +567,8 @@ export class Simulation {
         state.guide.arrived = true;
         const place = system.get(state.targetId!);
         const docks = place.isStation && spec.autoDock;
-        this.say(`Arrived at ${place.name}${place.isStation && !docks ? `. Press F to ${place.kind === 'port' ? 'land' : 'dock'}.` : ''}`, 'good');
-        if (docks) this.dockOrLaunch();
+        this.say(`Arrived at ${place.name}${place.isStation && !docks ? `. Press F for clearance.` : ''}`, 'good');
+        if (docks) this.useComputer();
       }
     } else {
       const flight: ManualFlight = {
@@ -478,10 +576,12 @@ export class Simulation {
         cruiseSpeed: state.cruise ? this.cruiseSpeed() : null,
       };
       const relative = sub(ship.velocity, held.velocity);
-      dv = manualThrust({ ...ship, velocity: relative }, flight, dt);
+      const close = state.stopping ? null : this.closeIn;
+      dv = close ? fineThrust(ship, this.applied, state.assist, close, dt) : manualThrust({ ...ship, velocity: relative }, flight, dt);
       if (state.assist && isSolid(world.id)) {
         dv = add(dv, groundGuard(ship, add(relative, dv), world, system.orientation(world, this.eph), spec.acceleration, dt));
       }
+      else if (state.assist && world.kind === 'star' && !skims(world, length(ship.position))) dv = add(dv, this.rockGuard(add(relative, dv), dt));
       else if (state.assist && skims(world, length(ship.position))) dv = add(dv, this.stayUp(world, add(relative, dv), dt));
       boost = this.applied.boost && this.applied.thrust !== 0;
       if (state.stopping && length(relative) <= length(dv) + 1e-9) state.stopping = false;
@@ -507,6 +607,12 @@ export class Simulation {
       ship.velocity = heldFrame(world, ship.position).velocity;
     } else ship.position = addScaled(ship.position, ship.velocity, dt);
 
+    const pace = length(sub(ship.velocity, held.velocity)), { career } = state;
+    if (!state.landed && !state.docked) {
+      career.distance += pace * dt;
+      career.time += dt;
+      career.topSpeed = Math.max(career.topSpeed, pace);
+    }
     state.time += dt;
     this.eph = system.ephemeris(state.time);
     if (state.landed) this.stand();
@@ -548,6 +654,7 @@ export class Simulation {
     if (scoop && ship.fuel < 100 && ship.fuel + scoop * dt >= 100) this.say('Tank full', 'good');
     ship.fuel = Math.min(100, ship.fuel + scoop * dt);
     if (scoop) state.guide.scooped = true;
+    state.career.scooped += ship.fuel < 100 ? scoop * dt : 0;
 
     const height = isSolid(world.id) ? r - world.radius : 0;
     this.air = {
@@ -569,6 +676,22 @@ export class Simulation {
     return short <= 0 || this.applied.thrust > 0 ? vec() : scale(up, Math.min(short, acceleration * 3 * dt));
   }
 
+  /** Assist will not let the ship run into a rock that is close ahead. */
+  private rockGuard(relative: Vec3, dt: number): Vec3 {
+    const { ship } = this.state, pace = length(relative), { acceleration } = specOf(ship);
+    if (pace > TOUCH_SPEED) return vec();
+    let dv = vec();
+    const at = shipGlobal(this.state, this.eph);
+    for (const rock of rocksRound(at)) {
+      const to = sub(rock.at, at), d = length(to);
+      if (d > rock.size * 1.6 + 1 + (pace * pace) / acceleration) continue;
+      const way = scale(to, 1 / d), gap = d - rockRadius(rock, scale(way, -1), this.state.time) - 0.06;
+      const over = dot(add(relative, dv), way) - Math.sqrt(0.9 * acceleration * Math.max(0, gap));
+      if (over > 0) dv = addScaled(dv, way, -Math.min(over, acceleration * 6 * dt));
+    }
+    return dv;
+  }
+
   private finishDocking(): void {
     const { state, system } = this;
     const { stationId, phase, thenAutopilot, site } = state.docking!;
@@ -581,6 +704,9 @@ export class Simulation {
     if (site) return this.touchDown(stationId === state.ship.refId ? null : stationId);
     const station = system.get(stationId);
     state.docked = stationId;
+    state.clearance = null;
+    state.career.dockings++;
+    if (!state.visited.includes(stationId)) state.visited.push(stationId);
     state.ship.position = scale(dockingAxis(station), DOCK_DISTANCE);
     state.ship.velocity = vec();
     state.ship.angularVelocity = vec();
@@ -601,6 +727,10 @@ export class Simulation {
       bodyId: body.id, position: scale(dir, standingRadius(body, dir, portId !== null)), attitude: multiply(local, ship.attitude),
     };
     state.docked = portId;
+    state.clearance = null;
+    state.career.landings++;
+    if (!state.career.landedOn.includes(body.id)) state.career.landedOn.push(body.id);
+    if (portId && !state.visited.includes(portId)) state.visited.push(portId);
     state.warp.requested = 1;
     state.cruise = state.stopping = false;
     ship.angularVelocity = vec();
@@ -633,6 +763,7 @@ export class Simulation {
     const fix = this.surface;
     // Low over the ground, cruise follows the land at a speed that suits the height.
     if (fix) return Math.min(12, 0.3 + fix.height * 0.25);
+    const rock = this.miner.fix;
     const here = system.get(state.ship.refId), r = length(state.ship.position), scoops = specOf(state.ship).scoop > 0;
     if (skims(here, r)) {
       if (here.kind === 'star') return scoops ? 20 : 0;
@@ -650,6 +781,11 @@ export class Simulation {
       if (miss > keepOut) continue;
       const gap = Math.max(0, along - Math.sqrt(keepOut ** 2 - miss ** 2));
       speed = Math.min(speed, Math.sqrt(1.2 * accel * gap), gap / 3);
+    }
+    if (rock) {
+      // Stop where the laser reaches the rock that was picked.
+      const to = sub(rock.rock.at, position), along = dot(to, nose), miss = length(addScaled(to, nose, -along)), gap = Math.max(0, rock.gap - 0.6);
+      if (along > 0 && miss < rock.rock.size * 1.6 + along * 0.02) speed = Math.min(speed, Math.sqrt(1.2 * accel * gap), gap / 3);
     }
     // With nothing ahead, the edge of charted space is what to stop for.
     const outward = dot(position, nose);
@@ -696,7 +832,10 @@ export class Simulation {
     const { ship } = state;
     if (this.berth) return;
     const body = system.get(ship.refId);
+    if (body.kind === 'star' && !state.autopilot) this.touchRocks();
     const r = length(ship.position);
+    const at = this.closeIn;
+    if (at && this.touchPlace(at, r)) return;
     const solid = isSolid(body.id);
     if (r >= (solid ? body.radius + HIGHEST + LEGS : floorOf(body))) return;
     const normal = scale(ship.position, 1 / (r || 1));
@@ -705,7 +844,7 @@ export class Simulation {
     const ground = solid ? cross(spinOf(body), ship.position) : vec();
     const relative = sub(ship.velocity, ground);
     const impact = -dot(relative, normal);
-    if (solid && state.assist && !state.autopilot && this.applied.thrust === 0 && length(relative) < 0.04) return this.touchDown(null);
+    if (solid && state.assist && !state.autopilot && this.applied.thrust === 0 && length(relative) < 0.04) return this.touchDown(this.padBelow(normal));
     const { safeImpact, impactDamage } = specOf(ship);
     ship.position = scale(normal, floor);
     if (impact > 0) ship.velocity = add(ground, impact > safeImpact ? scale(normal, Math.min(impact * 0.2, 1)) : solid ? addScaled(relative, normal, impact) : vec());
@@ -715,6 +854,56 @@ export class Simulation {
     ship.hull = Math.max(0, ship.hull - impact * impactDamage);
     if (ship.hull > 0) return this.say(`Impact with ${body.name}: hull ${Math.round(ship.hull)}%`, 'warn');
     this.loseShip(body, 'lost');
+  }
+
+  /** The berth or pad itself, which is firmer and closer than the station or the ground round it. Returns whether the ship is in it. */
+  private touchPlace(a: Approach, r: number): boolean {
+    const { ship } = this.state, { name } = this.system.get(a.id);
+    const push = (out: Vec3, depth: number) => {
+      const into = -dot(sub(ship.velocity, a.carried), out);
+      ship.position = addScaled(ship.position, out, depth);
+      if (into <= 0) return;
+      ship.velocity = addScaled(ship.velocity, out, into * 1.3);
+      this.scrape(into, a.port ? 'the pad' : `the berth of ${name}`);
+    };
+    if (a.port) {
+      if (a.aside > 0.062 || a.left > 0) return false;
+      if (!caught(a)) push(a.out, -a.left);
+      return true;
+    }
+    if (r > this.system.get(a.id).surfaceRadius) return false;
+    const inLane = a.aside < LANE && a.left > -0.05;
+    if (!inLane && r > this.system.get(a.id).surfaceRadius - 0.03) return false;
+    if (a.left < 0 && !caught(a)) push(a.out, -a.left);
+    if (a.aside > LANE) {
+      const inward = normalize(addScaled(sub(a.goal, ship.position), a.out, a.left));
+      push(inward, a.aside - LANE);
+    }
+    return true;
+  }
+
+  /** The port whose pad lies under a ship, if it came down on one without asking. */
+  private padBelow(up: Vec3): string | null {
+    const { ship } = this.state, body = this.system.get(ship.refId), local = rotate(conjugate(this.system.orientation(body, this.eph)), up);
+    return portSites(body.id, body.radius).find((s) => distance(s.dir, local) * body.radius < 0.062)?.id ?? null;
+  }
+
+  private touchRocks(): void {
+    const { state } = this, { ship } = state, speed = length(ship.velocity);
+    if (speed > TOUCH_SPEED) return;
+    const at = shipGlobal(state, this.eph);
+    for (const rock of rocksRound(at)) {
+      const from = sub(at, rock.at), d = length(from);
+      if (d > rock.size * 1.8 + 0.02) continue;
+      const out = scale(from, 1 / (d || 1)), floor = rockRadius(rock, out, state.time) + 0.02;
+      if (d >= floor) continue;
+      const into = -dot(ship.velocity, out);
+      ship.position = addScaled(ship.position, out, floor - d);
+      if (into <= 0) return;
+      ship.velocity = addScaled(ship.velocity, out, into * 1.2);
+      state.cruise = false;
+      return this.scrape(into, `rock ${rock.name}`);
+    }
   }
 
   private loseShip(body: CelestialBody, how: string): void {
@@ -728,6 +917,9 @@ export class Simulation {
     // Freight and passengers do not survive the loss of the ship, but other jobs go on.
     for (const m of state.missions.active.filter((j) => berth(j) > 0)) this.jobs.end(m, false);
     state.scan = state.autopilot = null;
+    state.clearance = state.rock = state.drill = null;
+    state.rigsAboard = 0;
+    state.career.shipsLost++;
     state.cruise = false;
     state.circling = false;
     state.warp.requested = 1;

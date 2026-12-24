@@ -4,7 +4,7 @@ import { NOISE, UV_TO_DIR } from './glsl';
 
 const STYLES = [
   'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune',
-  'moon', 'phobos', 'deimos', 'europa', 'ganymede', 'callisto', 'titan', 'enceladus',
+  'moon', 'phobos', 'deimos', 'europa', 'ganymede', 'callisto', 'titan', 'enceladus', 'ceres',
 ];
 
 /**
@@ -245,6 +245,12 @@ void main() {
 #elif STYLE == 14 // Titan
     float n = fbm(p * vec3(1.5, 3.0, 1.5), 5);
     col = mix(vec3(0.74, 0.49, 0.18), vec3(0.89, 0.66, 0.31), n * 0.6 + 0.2 + 0.2 * p.y);
+#elif STYLE == 16 // Ceres: dark clay, with bright salt in one crater and flecks elsewhere
+    vec4 r = rocky(p, vec3(0.27, 0.26, 0.25), vec3(0.53, 0.51, 0.47), 5.0, 0.75, 0.7); col = r.rgb; h = r.a;
+    float bowl = spot(p, -120.7, 19.8, vec2(0.17)), salt = spot(p + 0.02 * (fbm(p * 40.0, 4) - 0.5), -120.7, 19.8, vec2(0.036));
+    h += 0.16 * exp(-pow((bowl - 1.0) * 7.0, 2.0)) - 0.16 * smoothstep(1.0, 0.7, bowl);
+    vec2 fresh = craters(p, 22.0, 0.18);
+    col = mix(col, vec3(0.93, 0.94, 0.95), clamp(smoothstep(1.3, 0.5, salt) * 0.9 + clamp(fresh.y, 0.0, 1.0) * 0.4, 0.0, 1.0));
 #else // Enceladus
     float n = fbm(p * 3.0, 6); vec2 c = craterField(p, 6.0, 0.35 * smoothstep(-0.2, 0.5, p.y));
     col = mix(vec3(0.80, 0.86, 0.90), vec3(0.97, 0.98, 0.99), n) * (1.0 + c.x * 0.08);

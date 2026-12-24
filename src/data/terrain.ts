@@ -19,6 +19,7 @@ export const TERRAIN: Record<string, TerrainDefinition> = {
   earth: { relief: 1.1, region: 70, hills: 11, craters: 0, craterSize: 1, sea: true },
   moon: { relief: 0.4, region: 45, hills: 8, craters: 1, craterSize: 7 },
   mars: { relief: 0.9, region: 70, hills: 12, craters: 0.35, craterSize: 6 },
+  ceres: { relief: 0.22, region: 16, hills: 3.5, craters: 0.8, craterSize: 3.2 },
   europa: { relief: 0.16, region: 30, hills: 4, craters: 0.06, craterSize: 5 },
   ganymede: { relief: 0.3, region: 45, hills: 7, craters: 0.5, craterSize: 7 },
   callisto: { relief: 0.25, region: 45, hills: 8, craters: 1, craterSize: 8 },

@@ -41,6 +41,11 @@ export const BODIES: BodyDefinition[] = [
     orbit: { a: 23463, e: 0.0002, i: 1.79, L: 250, peri: 260, node: 25, period: 1.26244 },
     note: 'The smaller, smoother and more distant moon of Mars.' },
 
+  { id: 'ceres', name: 'Ceres', kind: 'planet', parent: 'sun', radiusKm: 469.7, gravity: 0.284,
+    rotationHours: 9.074, pole: [291.42, 66.76], soi: 900, color: '#8b857c', standoff: 4,
+    orbit: { a: 2.7658, e: 0.0785, i: 10.587, L: 160.0, peri: 153.9, node: 80.3, period: 1680.5 },
+    note: 'The largest body of the asteroid belt: a dwarf planet of rock, clay and ice. Prospectors start here.' },
+
   { id: 'jupiter', name: 'Jupiter', kind: 'planet', parent: 'sun', radiusKm: 69911, gravity: 24.79,
     rotationHours: 9.925, pole: [268.06, 64.5], soi: 280000, color: '#d5b48e', atmosphere: [0.8, 0.68, 0.52, 0.45],
     orbit: { a: 5.202887, e: 0.04838624, i: 1.30439695, L: 34.39644051, peri: 14.72847983, node: 100.47390909, period: 4332.589 },

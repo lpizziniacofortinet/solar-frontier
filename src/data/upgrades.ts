@@ -1,6 +1,6 @@
 import type { SpacecraftSpec } from '../sim/Spacecraft';
 
-export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop';
+export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop' | 'laser';
 
 export interface UpgradeLevel {
   /** For a Wayfarer; larger ships pay more, see `partPrice`. */
@@ -54,6 +54,11 @@ export const UPGRADES: Upgrade[] = [
     effect: (s) => (!s.scoop ? 'none' : s.scoop > 1 ? 'fills twice as fast' : 'gathers fuel at speed in thin air'), levels: [
       { price: 3200, change: () => ({ scoop: 1 }) },
       { price: 8800, change: () => ({ scoop: 2 }) },
+    ] },
+  { kind: 'laser', name: 'Mining laser', note: 'Cuts metal, ice and stone out of asteroids.',
+    effect: (s) => (s.cutter ? `cuts a tonne every ${Math.round(1 / s.cutter)} seconds` : 'none'), levels: [
+      { price: 2800, change: () => ({ cutter: 1 / 6 }) },
+      { price: 9500, change: () => ({ cutter: 1 / 3 }) },
     ] },
 ];
 

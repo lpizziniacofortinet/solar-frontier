@@ -13,6 +13,9 @@ export interface Scene {
   wind: number;
   /** Progress of a scan, or null. */
   scan: number | null;
+  /** The mining laser is at work, and what the hold has gained from it. */
+  cutting: boolean;
+  mined: number;
   approach: boolean;
   berth: string | null;
   autopilot: boolean;
@@ -27,7 +30,7 @@ export interface Scene {
   scooping: boolean;
 }
 
-export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty' | 'scoop' | 'full';
+export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty' | 'scoop' | 'full' | 'load';
 /** Something that struck the ship, and how hard, from 0 to 1. */
 export interface Hit { hit: number }
 
@@ -38,7 +41,7 @@ export function sceneOf(sim: Simulation): Scene {
   return {
     engine: held ? 0 : Math.max(0, ship.thrust), retro: held ? 0 : Math.max(0, -ship.thrust), turn: [w.x, w.y, w.z],
     wind: held ? 0 : Math.min(1, Math.sqrt(sim.air.density) * Math.min(1, sim.air.speed / 1.6)),
-    scan: state.scan?.progress ?? null, approach: !!state.docking && state.docking.phase !== 'launch',
+    scan: state.scan?.progress ?? null, cutting: state.drill !== null, mined: state.career.mined, approach: !!state.docking && state.docking.phase !== 'launch',
     berth: state.docked ?? (state.landed ? 'ground' : null), autopilot: !!state.autopilot, target: state.targetId,
     surveys: Object.keys(state.surveys).length, fuel: ship.fuel, hull: ship.hull,
     impact: surface && falling > 0.05 ? surface.height / falling : Infinity,
@@ -52,7 +55,7 @@ export function cuesBetween(a: Scene, b: Scene, atStation: boolean): (Cue | Hit)
   if (b.autopilot && !a.autopilot) out.push('engage');
   if (a.autopilot && !b.autopilot) out.push('disengage');
   if (b.target && b.target !== a.target) out.push('lock');
-  if (a.scan !== null && b.scan === null && (b.surveys > a.surveys || a.scan > 0.97)) out.push('scanned');
+  if (a.scan !== null && b.scan === null && (b.surveys > a.surveys || a.scan > 0.9)) out.push('scanned');
   if (b.berth && !a.berth) out.push(atStation ? 'clamp' : 'touchdown');
   if (a.berth && !b.berth) out.push('release');
   // A hull that burns loses a little at a time; that is not a knock.
@@ -61,5 +64,6 @@ export function cuesBetween(a: Scene, b: Scene, atStation: boolean): (Cue | Hit)
   if (a.fuel > 0 && b.fuel <= 0) out.push('empty');
   if (b.scooping && !a.scooping && a.fuel < 99) out.push('scoop');
   if (b.scooping && a.fuel < 100 && b.fuel >= 100) out.push('full');
+  if (b.mined > a.mined) out.push('load');
   return out;
 }

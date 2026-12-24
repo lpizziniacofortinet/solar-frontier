@@ -20,7 +20,7 @@ const place = (sim: Simulation, id: string, position = vec(2.5, 0, 0)) => {
 };
 const dock = (sim: Simulation, id: string, position?: ReturnType<typeof vec>) => {
   place(sim, id, position);
-  sim.dockOrLaunch();
+  sim.useComputer();
   run(sim, 90, () => sim.state.docked === id);
 };
 const travel = (sim: Simulation, id: string) => {
@@ -28,7 +28,7 @@ const travel = (sim: Simulation, id: string) => {
   sim.toggleAutopilot();
   sim.setWarp(10_000);
   run(sim, 300, () => !sim.state.autopilot && !sim.state.docking);
-  sim.dockOrLaunch();
+  sim.useComputer();
   run(sim, 90, () => sim.state.docked === id);
 };
 
@@ -85,7 +85,7 @@ describe('docking', () => {
     for (const from of [vec(2.5, 0, 0), vec(0, 0, -6), scale(axis, 2.5), scale(axis, -2.5), scale(axis, -9), vec(-3, 4, 5)]) {
       const sim = new Simulation();
       place(sim, id, from);
-      sim.dockOrLaunch();
+      sim.useComputer();
       let nearest = Infinity;
       run(sim, 90, () => {
         if (sim.state.docking?.phase === 'gate') nearest = Math.min(nearest, length(sim.state.ship.position));
@@ -109,7 +109,7 @@ describe('docking', () => {
     sim.dockOrLaunch();
     expect(sim.state.docking).toBeNull();
     sim.state.ship.velocity = vec();
-    sim.dockOrLaunch();
+    sim.useComputer();
     expect(sim.state.docking).not.toBeNull();
     sim.input.thrust = 1;
     sim.tick();

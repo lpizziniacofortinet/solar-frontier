@@ -1,4 +1,5 @@
 import { type PadSettings, padSettings } from '../ui/Gamepad';
+import { careerFrom } from '../sim/Career';
 import { type GameState, createState } from './GameState';
 
 const KEY = 'solar-frontier.save';
@@ -50,12 +51,14 @@ export function parse(text: string | null): GameState | null {
     // Ships used to turn round before braking.
     if (s.autopilot?.phase === 'flip') s.autopilot.phase = 'brake';
     const upgrades = s.ship.upgrades && typeof s.ship.upgrades === 'object' && !Array.isArray(s.ship.upgrades) ? s.ship.upgrades : {};
+    const missions = { ...base.missions, ...s.missions }, ledger = { ...base.ledger, ...s.ledger };
     return {
       ...base, ...s,
       ship: { ...base.ship, ...s.ship, upgrades },
-      ledger: { ...base.ledger, ...s.ledger },
+      ledger,
       guide: { ...base.guide, ...s.guide },
-      missions: { ...base.missions, ...s.missions },
+      missions,
+      career: { ...careerFrom({ missions, ledger, surveys: s.surveys ?? {} }), ...s.career },
     };
   } catch {
     return null;

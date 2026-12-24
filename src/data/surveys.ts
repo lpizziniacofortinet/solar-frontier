@@ -23,6 +23,8 @@ export const SURVEYS: Record<string, Survey> = {
     finding: 'Mars is pulling it in. In tens of millions of years it will break up or crash.' },
   deimos: { value: 340, readings: [['Shape', 'irregular, 12 km'], ['Surface', 'smoothed by dust'], ['Orbit', 'drifting outwards']],
     finding: 'Deep dust has filled most of its craters.' },
+  ceres: { value: 620, readings: [['Surface', '−105 °C'], ['Crust', 'clay, salt and ice'], ['Bright spots', 'sodium carbonate']],
+    finding: 'The white spots in Occator crater are salt, left by brine that welled up from below and dried.' },
   jupiter: { value: 760, readings: [['Cloud tops', '−145 °C'], ['Made of', 'hydrogen, helium'], ['Day', 'under 10 hours']],
     finding: 'The Great Red Spot is a storm rooted hundreds of kilometres down.' },
   europa: { value: 900, readings: [['Surface', '−160 °C'], ['Crust', 'water ice'], ['Below', 'salt ocean']],

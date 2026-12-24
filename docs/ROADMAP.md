@@ -58,9 +58,9 @@ Station traffic in `src/render/StationView.ts` (`TrafficView`) is currently cosm
   - Skimming the upper atmosphere of gas/ice giants (`jupiter`, `saturn`, `uranus`, `neptune`) — or the Sun's corona — with a *Fuel Scoop* upgrade to refill delta-V in deep space, balanced by heat/altitude risk.
 - **Atmospheric flight & re-entry** (done in v0.12.0):
   - Atmospheres on Earth, Mars, Venus, and Titan are currently visual/lighting only (`airShader.ts`). Adding aerodynamic drag, speed-dependent heating/plasma glow on fast entry, and subtle low-altitude turbulence would make planetary descents feel distinct from airless moons.
-- **Interactive asteroids & mining**:
+- **Interactive asteroids & mining** (done in v0.13.0):
   - `src/render/AsteroidView.ts` and `src/render/RockView.ts` are non-collidable scenery. Adding targetable/mineable asteroids in the belt or deployable surface mining rigs on solid moons opens a dedicated miner career loop.
-- **Manual docking & manual landing**:
+- **Manual docking & manual landing** (done in v0.13.0):
   - Currently `F` hands flight to the docking/landing computer. Allowing players to request clearance (`F`) and fly manually onto a port pad or into a station berth (with alignment guidance on the centre MFD) restores a signature *Elite* skill loop.
 
 ---
@@ -86,7 +86,7 @@ Station traffic in `src/render/StationView.ts` (`TrafficView`) is currently cosm
   - Poll `navigator.getGamepads()` in `src/ui/Input.ts` with configurable deadzone, axis mapping, and button bindings.
 - **Save management**:
   - Multiple save slots plus JSON export/import in `src/ui/Menu.ts` & `src/core/SaveSystem.ts` (currently a single `localStorage` slot).
-- **Pilot profile & career ranks**:
+- **Pilot profile & career ranks** (done in v0.13.0 with Trade, Explorer and Miner; Combat comes with v0.14.0):
   - Separate *Trade*, *Explorer*, and *Combat* ranks (Elite-style ladder), lifetime statistics, and a browsable visited-worlds codex (building on `GameState.visited` and `GameState.surveys`).
 - **Maintainability as features grow**:
   - (Done in v0.12.0.) Split `src/core/Simulation.ts` (~900 lines) into focused command/domain modules (`TradeController`, `MissionController`, `FlightController`) before adding ships, NPCs, and combat.
@@ -100,6 +100,6 @@ Station traffic in `src/render/StationView.ts` (`TrafficView`) is currently cosm
 | --- | --- | --- |
 | **v0.11.0** ✓ | Procedural Web Audio + Gamepad support + Save export/import | Largest immediate feel & accessibility upgrade with low architectural risk |
 | **v0.12.0** ✓ | Purchasable ships + Fuel scooping + Atmospheric drag/re-entry heat | Deepens the existing Sol trading/exploration loop without needing AI/combat yet |
-| **v0.13.0** | Manual docking/landing + Asteroid/surface mining + Pilot codex/ranks | Completes peaceful *Frontier* careers and skill expression |
+| **v0.13.0** ✓ | Manual docking/landing + Asteroid/surface mining + Pilot codex/ranks | Completes peaceful *Frontier* careers and skill expression |
 | **v0.14.0** | Simulated NPC traffic + Weapons/shields/combat + Law & bounties | Introduces dynamic risk, encounters, and combat careers |
 | **v1.0.0** | Interstellar hyperdrive + Multi-star sector & star map | Delivers the full *Frontier: Elite II* galaxy-scale loop |

@@ -1,5 +1,7 @@
 import { type ShipState, createShip } from '../sim/Spacecraft';
 import type { MarketImpacts } from '../sim/Economy';
+import { type Career, createCareer } from '../sim/Career';
+import type { Rig } from '../sim/Rigs';
 import type { Cargo } from '../sim/Inventory';
 import { type MissionState, createMissions } from '../sim/Missions';
 import type { Quat, Vec3 } from '../sim/math';
@@ -39,11 +41,14 @@ export interface ControlInput {
   pitch: number;
   yaw: number;
   roll: number;
+  /** Thrusters that push the ship right and up, for the last stretch to a port. */
+  slide: number;
+  lift: number;
   boost: boolean;
 }
 
 export const neutralControls = (): ControlInput =>
-  ({ thrust: 0, pitch: 0, yaw: 0, roll: 0, boost: false });
+  ({ thrust: 0, pitch: 0, yaw: 0, roll: 0, slide: 0, lift: 0, boost: false });
 
 export interface GameEvent { text: string; level: 'info' | 'good' | 'warn' }
 
@@ -55,6 +60,8 @@ export interface GameState {
   targetId: string | null;
   autopilot: AutopilotState | null;
   docking: DockingState | null;
+  /** The station or port that has cleared the ship to come in, by hand or by computer. */
+  clearance: string | null;
   /** Station the ship is berthed at. */
   docked: string | null;
   /** Set while the ship stands on the ground, at a port or anywhere else. Place and attitude in the world's own axes. */
@@ -72,11 +79,11 @@ export interface GameState {
   warp: { requested: number; effective: number; reason: string };
   /** First-flight guide steps already done. */
   guide: { target: boolean; autopilot: boolean; warp: boolean; arrived: boolean; docked: boolean; bought: boolean; sold: boolean;
-    job: boolean; jobDone: boolean; scanned: boolean; upgraded: boolean; scooped: boolean };
+    job: boolean; jobDone: boolean; scanned: boolean; upgraded: boolean; scooped: boolean; mined: boolean };
   missions: MissionState;
   /** 0 to 100. Better-paid jobs go to pilots with a name. */
   reputation: number;
-  /** Scan under way, with progress from 0 to 1. */
+  /** Scan of a body or a rock under way, with progress from 0 to 1. */
   scan: { bodyId: string; progress: number } | null;
   /** Bodies scanned, with what the data is worth until it is sold. */
   surveys: Record<string, { time: number; value: number; sold: boolean }>;
@@ -84,6 +91,16 @@ export interface GameState {
   circling: boolean;
   /** Bodies the ship has been close to. */
   visited: string[];
+  career: Career;
+  /** The asteroid picked out, those whose make-up is known, and tonnes taken from each that was worked. */
+  rock: string | null;
+  assayed: string[];
+  mined: Record<string, number>;
+  /** Share of the next tonne that the mining laser has cut, or null while it is off. */
+  drill: number | null;
+  rigs: Rig[];
+  /** Folded in the hold. */
+  rigsAboard: number;
 }
 
 export const createState = (time: number): GameState => ({
@@ -92,6 +109,7 @@ export const createState = (time: number): GameState => ({
   targetId: null,
   autopilot: null,
   docking: null,
+  clearance: null,
   docked: null,
   landed: null,
   credits: 1000,
@@ -103,11 +121,18 @@ export const createState = (time: number): GameState => ({
   stopping: false,
   warp: { requested: 1, effective: 1, reason: '' },
   guide: { target: false, autopilot: false, warp: false, arrived: false, docked: false, bought: false, sold: false,
-    job: false, jobDone: false, scanned: false, upgraded: false, scooped: false },
+    job: false, jobDone: false, scanned: false, upgraded: false, scooped: false, mined: false },
   missions: createMissions(),
   reputation: 0,
   scan: null,
   surveys: {},
   circling: false,
   visited: ['earth'],
+  career: createCareer(),
+  rock: null,
+  assayed: [],
+  mined: {},
+  drill: null,
+  rigs: [],
+  rigsAboard: 0,
 });

@@ -99,8 +99,8 @@ export class Input {
   centre(): void { this.stick.x = this.stick.y = 0; }
   release(): void { this.keys.clear(); this.centre(); this.left = this.right = this.pressing = false; }
 
-  /** Read the controls for this frame. */
-  read(dt: number): ControlInput {
+  /** Read the controls for this frame. Close to a berth the arrow keys slide the ship, and turn it only with Shift. */
+  read(dt: number, close = false): ControlInput {
     const on = (...codes: string[]) => (this.enabled && codes.some((c) => this.keys.has(c)) ? 1 : 0);
     // A stick left near the middle drifts home, so small nudges do not leave the ship turning.
     if (this.locked && Math.hypot(this.stick.x, this.stick.y) < 0.3) {
@@ -115,14 +115,18 @@ export class Input {
     const x = this.enabled ? curve(this.stick.x) : 0;
     const y = this.enabled ? curve(this.stick.y) * (this.settings.invertY ? -1 : 1) : 0;
     const side = on('KeyA') - on('KeyD');
-    const none = { thrust: 0, pitch: 0, yaw: 0, roll: 0 }, pad = this.enabled ? this.pad.motion : none;
+    const none = { thrust: 0, pitch: 0, yaw: 0, roll: 0, lookX: 0, lookY: 0 }, pad = this.enabled ? this.pad.motion : none;
+    const shift = on('ShiftLeft', 'ShiftRight') === 1, slides = close && !shift;
+    const across = on('ArrowRight') - on('ArrowLeft'), upward = on('ArrowUp') - on('ArrowDown');
     const rolls = this.settings.sideKeys === 'roll';
     return {
       thrust: clamp(on('KeyW') - on('KeyS') + pad.thrust, -1, 1),
-      pitch: clamp(-y + on('ArrowUp') - on('ArrowDown') + pad.pitch, -1, 1),
-      yaw: clamp(-x + on('ArrowLeft') - on('ArrowRight') + (rolls ? 0 : side) - pad.yaw, -1, 1),
+      pitch: clamp(-y + (slides ? 0 : upward) + pad.pitch, -1, 1),
+      yaw: clamp(-x + (slides ? 0 : -across) + (rolls ? 0 : side) - pad.yaw, -1, 1),
       roll: clamp(on('KeyQ') - on('KeyE') + (rolls ? side : 0) - pad.roll, -1, 1),
-      boost: on('ShiftLeft', 'ShiftRight') === 1 || (this.enabled && this.pad.boost),
+      slide: slides ? clamp(across + pad.lookX, -1, 1) : 0,
+      lift: slides ? clamp(upward - pad.lookY, -1, 1) : 0,
+      boost: (shift && !close) || (this.enabled && this.pad.boost),
     };
   }
 }

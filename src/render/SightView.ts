@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RockFix } from '../core/MinerDesk';
 import type { GameState } from '../core/GameState';
 import type { Snapshot } from '../core/Simulation';
 import { FONT, textWidth } from '../cockpit/CockpitScreens';
@@ -108,13 +109,20 @@ export class SightView {
   /** Whole pixels, so that thin strokes stay crisp. */
   private put(m: Mark, x: number, y: number): void { m.visible = true; m.position.set(Math.round(x), Math.round(this.height - y), 0); }
 
-  update(state: GameState, frame: Snapshot, project: (direction: { x: number; y: number; z: number }) => ScreenPoint, fov: number,
+  update(state: GameState, rock: RockFix | null, frame: Snapshot, project: (direction: { x: number; y: number; z: number }) => ScreenPoint, fov: number,
     view: { labels: boolean; external: boolean; stick: { x: number; y: number } | null; bottom: number }): void {
     for (const m of this.scene.children) m.visible = false;
     const { system, width, height } = this;
     const taken: { x: number; y: number }[] = [];
     const inSight = (p: ScreenPoint) => p.onScreen && p.y < view.bottom;
     const focal = height / 2 / Math.tan((fov * Math.PI) / 360);
+
+    // A rock that was picked out takes the brackets while it is close.
+    const picked = rock && !state.autopilot ? rock : null;
+    if (picked) {
+      const to = sub(picked.rock.at, frame.shipPosition), at = project(normalize(to));
+      if (inSight(at)) { this.bracket(at, (picked.rock.size / length(to)) * focal, `${picked.rock.name}  ${formatDistance(picked.gap)}`); taken.push(at); } else this.point(at, view.bottom);
+    }
 
     // Destination first, then nearest first, so that crowded labels drop the least useful one.
     const order = system.bodies.map((body) => { const offset = sub(frame.eph.position[body.id], frame.shipPosition), d = length(offset); return { body, offset, d, way: normalize(offset) }; })
@@ -123,7 +131,7 @@ export class SightView {
       const at = project(way), isTarget = body.id === state.targetId;
       const gap = body.kind === 'moon' ? distance(frame.eph.position[body.parent!.id], frame.eph.position[body.id]) : 0;
       const radius = ((body.kind === 'planet' || body.kind === 'moon' ? drawnRadius(body, d, gap) : body.radius) / d) * focal;
-      if (isTarget) {
+      if (isTarget && !picked) {
         if (inSight(at)) { this.bracket(at, radius, `${body.name}  ${formatDistance(d)}`); taken.push(at); }
         else if (body.id !== state.docked) this.point(at, view.bottom);
         continue;

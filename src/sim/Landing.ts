@@ -9,7 +9,7 @@ import { LEGS, PAD, east, groundGuard, groundRadius, spinOf } from './Surface';
 import { terrainHeight } from './Terrain';
 
 /** Ports within this distance take over a landing, km. */
-export const PORT_RANGE = 15;
+export const LANDING_RANGE = 15;
 /** Fastest that the landing computer will take over at, relative to the ground, km/s. */
 export const LANDING_SPEED = 1.5;
 /** How high a take-off goes: enough to look round, or enough for the autopilot to clear the hills. */
@@ -60,8 +60,11 @@ export function landingGuidance(docking: DockingState, ship: ShipState, body: Ce
     };
   }
 
-  // Stay high while still far to the side, so that hills in between are cleared.
-  const goal = scale(above, stand + 0.2 + clamp((off - 0.3) * 0.35, 0, 3));
+  // Stay high while still far to the side, so that hills in between are cleared. A site beyond the
+  // horizon is reached round the world: aim for a point 40 degrees on along the way there.
+  const beyond = dot(above, up) < 0.72 && r * (1 - dot(above, up)) > 5;
+  const goal = beyond ? scale(normalize(add(scale(up, 0.766), scale(level(scale(above, r)), 0.643))), body.radius * 1.12 + 4)
+    : scale(above, stand + 0.2 + clamp((off - 0.3) * 0.35, 0, 3));
   const path = sub(goal, ship.position);
   const d = length(path);
   const speed = Math.min(Math.sqrt(acceleration * d), d / 1.4 + 0.002);

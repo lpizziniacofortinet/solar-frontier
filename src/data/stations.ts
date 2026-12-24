@@ -69,6 +69,11 @@ export const STATIONS: StationDefinition[] = [
     needs: { food: 0.9, water: 1, industrial: 0.2, metals: -0.7, rare: -0.9, electronics: 0.5, machinery: 0.8, medical: 0.7, fuel: 0.6, science: 0.3 },
   },
   {
+    body: { ...ground, id: 'occator', name: 'Occator Works', parent: 'ceres', site: [19.8, -120.7],
+      note: 'Smelter and supply store for the prospectors of the asteroid belt, beside the salt fields of Ceres.' },
+    needs: { food: 0.9, water: -0.6, industrial: 0.2, metals: -0.2, rare: 0.3, electronics: 0.6, machinery: 0.9, medical: 0.7, fuel: 0.2, science: 0.4 },
+  },
+  {
     body: { ...ground, id: 'conamara', name: 'Conamara Ice Base', parent: 'europa', site: [9.7, 87],
       note: 'Drills through the ice towards the ocean below. It sells pure water.' },
     needs: { food: 0.8, water: -1, industrial: 0.7, metals: 0.5, rare: 0.3, electronics: 0.6, machinery: 0.8, medical: 0.6, fuel: 0.1, science: 0.8 },

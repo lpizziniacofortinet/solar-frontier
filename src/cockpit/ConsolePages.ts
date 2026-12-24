@@ -8,11 +8,12 @@ import { InventoryPage } from './pages/InventoryPage';
 import { MapPage } from './pages/MapPage';
 import { MissionsPage } from './pages/MissionsPage';
 import { NavigationPage } from './pages/NavigationPage';
+import { PilotPage } from './pages/PilotPage';
 import { SystemsPage } from './pages/SystemsPage';
 import { TradePage } from './pages/TradePage';
 
-export type PageName = 'nav' | 'map' | 'trade' | 'missions' | 'inventory' | 'systems';
-export const PAGES: [PageName, string][] = [['nav', 'Navigation'], ['map', 'Map'], ['trade', 'Trade'], ['missions', 'Missions'], ['inventory', 'Inventory'], ['systems', 'Ship systems']];
+export type PageName = 'nav' | 'map' | 'trade' | 'missions' | 'inventory' | 'systems' | 'pilot';
+export const PAGES: [PageName, string][] = [['nav', 'Navigation'], ['map', 'Map'], ['trade', 'Trade'], ['missions', 'Missions'], ['inventory', 'Inventory'], ['systems', 'Ship'], ['pilot', 'Pilot']];
 
 export interface Page {
   open?(): void;
@@ -24,7 +25,7 @@ export interface Page {
 /** What a page may ask for besides the simulation. */
 export interface ConsoleParts { map: MapView; close: () => void; launch: () => void; go: (page: PageName) => void }
 
-/** The lower console: six pages behind one row of tabs. */
+/** The lower console: seven pages behind one row of tabs. */
 export class Console {
   open = false;
   page: PageName = 'nav';
@@ -35,7 +36,7 @@ export class Console {
     this.nav = new NavigationPage(sim, parts);
     this.pages = {
       nav: this.nav, map: new MapPage(sim, parts, this.nav), trade: new TradePage(sim),
-      missions: new MissionsPage(sim), inventory: new InventoryPage(sim), systems: new SystemsPage(sim),
+      missions: new MissionsPage(sim), inventory: new InventoryPage(sim), systems: new SystemsPage(sim), pilot: new PilotPage(sim),
     };
   }
 
@@ -54,12 +55,12 @@ export class Console {
   paint(p: Painter, frame: Snapshot): void {
     const { state, system } = this.sim;
     PAGES.forEach(([id, name], i) => {
-      const w = 170, x = AREA.x + i * (w + 8), on = id === this.page;
+      const w = 146, x = AREA.x + i * (w + 8), on = id === this.page;
       const over = p.spot(`tab-${id}`, x, 14, w, 44, () => this.parts.go(id));
       if (on) p.rect(x, 14, w, 44, INK.select);
       p.line([x, 58, x + w, 58], on ? INK.cyan : over ? '#ffffff' : INK.line, on ? 3 : 1.5);
-      p.text(x + 12, 37, String(i + 1), { size: 15, color: INK.amber });
-      p.text(x + 32, 37, name, { size: 16, color: on ? INK.cyan : over ? '#ffffff' : INK.text });
+      p.text(x + 8, 37, String(i + 1), { size: 15, color: INK.amber });
+      p.text(x + 26, 37, name, { size: 16, color: on ? INK.cyan : over ? '#ffffff' : INK.text });
     });
     p.button('close', 1118, 14, 138, 44, 'Close', { hint: 'Esc', run: this.parts.close });
 

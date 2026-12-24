@@ -2,6 +2,9 @@ import type { Simulation } from '../../core/Simulation';
 import { commodity } from '../../data/commodities';
 import { STATIONS } from '../../data/stations';
 import { SURVEYS } from '../../data/surveys';
+import { apart, MAX_RIGS, RIG_LOAD, RIG_PRICE, RIG_RETURN, bunkerOf, fullIn, storedIn } from '../../sim/Rigs';
+import { conjugate, normalize, rotate } from '../../sim/math';
+import { formatDuration, formatPlace } from '../../ui/format';
 import { listing } from '../../sim/Economy';
 import { berth } from '../../sim/Missions';
 import { specOf } from '../../sim/Spacecraft';
@@ -16,11 +19,15 @@ const WORLDS = Object.keys(SURVEYS);
 /** What is in the hold, and what the scanner has found. */
 export class InventoryPage implements Page {
   private world = 'earth';
+  private view: 'scans' | 'rigs' = 'scans';
+  private rig = 0;
   constructor(private readonly sim: Simulation) {}
 
   key(code: string): boolean {
-    const by = arrows(code);
-    if (by) this.world = stepIn(WORLDS, this.world, by);
+    if (code === 'ArrowLeft' || code === 'ArrowRight') { this.view = this.view === 'scans' ? 'rigs' : 'scans'; return true; }
+    const by = arrows(code), { rigs } = this.sim.state;
+    if (by && this.view === 'rigs') { if (rigs.length) this.rig = (this.rig + by + rigs.length) % rigs.length; }
+    else if (by) this.world = stepIn(WORLDS, this.world, by);
     return !!by;
   }
 
@@ -53,11 +60,20 @@ export class InventoryPage implements Page {
       p.text(x + 628, at + 23, `${berth(m)} t`, { size: 17, align: 'right', color: INK.amber });
       at += 50;
     }
+    if (state.rigsAboard) {
+      p.rect(x, at, w, 46, INK.panel);
+      p.text(x + 14, at + 23, state.rigsAboard > 1 ? `${state.rigsAboard} mining rigs, folded` : 'Mining rig, folded', { size: 17, color: INK.cyan });
+      p.text(x + 628, at + 23, `${state.rigsAboard * RIG_LOAD} t`, { size: 17, align: 'right', color: INK.cyan });
+      at += 50;
+    }
     if (at === y + 84) p.text(x + 14, at + 22, 'The hold is empty.', { size: 16, color: INK.quiet });
 
+    for (const [i, view, label] of [[0, 'scans', 'Scans'], [1, 'rigs', 'Mining rigs']] as const) {
+      p.button(`hold-${view}`, 712 + 544 - 292 + i * 148, y, 144, 32, label, { run: () => { this.view = view; }, tone: this.view === view ? 'on' : 'plain', hint: this.view === view ? '' : i ? '→' : '←', size: 15 });
+    }
+    if (this.view === 'rigs') return this.rigs(p);
     const x2 = 712, w2 = 544, found = WORLDS.filter((id) => state.surveys[id]);
-    p.text(x2, y + 14, 'Worlds scanned', { size: 22, color: INK.cyan });
-    p.text(x2 + w2, y + 14, `${found.length} of ${WORLDS.length}`, { size: 16, align: 'right' });
+    p.text(x2, y + 14, `Scanned: ${found.length} of ${WORLDS.length}`, { size: 20, color: INK.cyan });
     const h = Math.min(24, 380 / Math.ceil(WORLDS.length / 2)), half = Math.ceil(WORLDS.length / 2);
     WORLDS.forEach((id, i) => {
       const s = state.surveys[id], column = i < half ? 0 : 1, bw = w2 / 2 - 4;
@@ -79,5 +95,42 @@ export class InventoryPage implements Page {
       p.wrap(x2 + 18, top + 64 + survey.readings.length * 26, w2 - 36, survey.finding, { size: 15, lines: 5 });
     } else p.wrap(x2 + 18, top + 60, w2 - 36, `Not scanned yet. Fly to ${body.name} and press R. Stations pay for the data, once for each world.`, { size: 15, color: INK.quiet });
     if (state.docked && sim.surveyor.worth) p.button('data', x2, bottom + 12, w2, 44, `Sell survey data for ${credits(sim.surveyor.worth)}`, { run: () => sim.surveyor.sell(), tone: 'sell' });
+  }
+
+  private rigs(p: Painter): void {
+    const { sim } = this, { state, system } = sim, { y } = AREA, x = 712, w = 544, { ship } = state;
+    p.text(x, y + 14, `At work: ${state.rigs.length} of ${MAX_RIGS}`, { size: 20, color: INK.cyan });
+    const columns = [{ x: 14 }, { x: 150 }, { x: 390, right: true }, { x: 530, right: true }];
+    heading(p, x, y + 56, columns, ['World', 'Digs', 'In the bunker', 'Full in']);
+    this.rig = Math.min(this.rig, Math.max(0, state.rigs.length - 1));
+    state.rigs.forEach((r, i) => {
+      const full = storedIn(r, state.time), left = fullIn(r, state.time);
+      row(p, `rig-${r.id}`, x, y + 70 + i * 42, w, 42, i === this.rig, () => { this.rig = i; }, columns, [
+        { text: system.get(r.bodyId).name, size: 17 }, commodity(r.good).name, { text: `${full.toFixed(1)} of ${bunkerOf(r.good)} t`, color: left ? INK.text : INK.green }, left ? formatDuration(left) : r.left - (full - r.stored) < 1 ? 'worked out' : 'full']);
+    });
+    if (!state.rigs.length) p.wrap(x + 14, y + 92, w - 28, 'No rigs at work. Buy one at any station or port, land in open country on a solid moon or planet, and press B. It digs while you fly, and you come back to load.', { size: 16, color: INK.quiet });
+
+    const r = state.rigs[this.rig], top = y + 300;
+    if (r) {
+      p.rect(x, top, w, 200, INK.panel);
+      p.box(x, top, w, 200);
+      const world = system.get(r.bodyId), here = ship.refId === r.bodyId;
+      p.text(x + 20, top + 28, `${world.name}, ${formatPlace((Math.asin(r.site.y) * 180) / Math.PI, (Math.atan2(-r.site.z, r.site.x) * 180) / Math.PI)}`, { size: 19, color: INK.cyan });
+      p.text(x + 20, top + 60, `${(r.rate * 24).toFixed(1)} t of ${commodity(r.good).name.toLowerCase()} a day, ${Math.round(r.left + r.stored)} t still in reach`, { size: 16, max: w - 40 });
+      const beside = sim.miner.nearRig === r, onWay = here && !state.landed && sim.canLand;
+      const far = here ? apart(normalize(rotate(conjugate(system.orientation(world, sim.eph)), ship.position)), r.site, world.radius) : 0;
+      p.text(x + 20, top + 88, beside ? 'You stand beside it.' : here ? `${Math.round(far)} km from below you` : 'On another world', { size: 15, color: INK.quiet });
+      if (beside) {
+        p.button('load-rig', x + 20, top + 130, 246, 46, 'Load the hold', { hint: 'B', run: () => sim.miner.collect(), tone: 'primary' });
+        p.button('pack-rig', x + 278, top + 130, 246, 46, 'Fold it up', { run: () => sim.miner.pack() });
+      } else p.button('go-rig', x + 20, top + 130, w - 40, 46, onWay ? 'Land beside it' : here ? 'Come closer to land beside it' : `Set course for ${world.name}`,
+        { run: () => (onWay ? sim.landAt(r) : sim.setTarget(r.bodyId)), tone: 'primary', disabled: here && !onWay });
+    }
+    const bottom = y + 520;
+    p.text(x, bottom + 14, `Rigs on board: ${state.rigsAboard}`, { size: 18 });
+    p.text(x + w, bottom + 14, `each takes ${RIG_LOAD} t of the hold`, { size: 15, align: 'right', color: INK.quiet });
+    const no = !state.docked ? 'Stations and ports sell rigs' : state.credits < RIG_PRICE ? `${credits(RIG_PRICE)}: not enough credits` : sim.trade.cargoFree < RIG_LOAD ? `Needs ${RIG_LOAD} t of room` : '';
+    p.button('buy-rig', x, bottom + 36, state.docked && state.rigsAboard ? 306 : w, 46, no || state.rigsAboard ? `Buy another: ${credits(RIG_PRICE)}` : `Buy a mining rig for ${credits(RIG_PRICE)}`, { run: () => sim.miner.buyRig(), tone: 'primary', disabled: !!no });
+    if (state.docked && state.rigsAboard) p.button('sell-rig', x + 318, bottom + 36, 226, 46, `Hand back: ${credits(RIG_RETURN)}`, { run: () => sim.miner.sellRig() });
   }
 }

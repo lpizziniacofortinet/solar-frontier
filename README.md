@@ -4,9 +4,9 @@ A 3D space flight game set in our Solar System, for desktop browsers. It takes i
 spirit from *Frontier: Elite II*: one small ship, a very large place, and no levels. You sit in a modelled
 cockpit, and everything the ship tells you is on its screens.
 
-All three planned phases are in: flying, navigation and a moving Solar System; five orbital stations and seven
-ports on the ground,
-docking and trading; and missions, ship upgrades, scanning and real orbits.
+All three planned phases are in: flying, navigation and a moving Solar System; five orbital stations and eight
+ports on the ground, docking and trading; and missions, ship upgrades, scanning and real orbits. The versions after that follow
+[docs/ROADMAP.md](docs/ROADMAP.md): sound and controllers, other ships and air, then flying in by hand, mining and pilot ranks.
 
 ## Run it
 
@@ -47,7 +47,7 @@ raise time to ×1,000,000. A year then passes in about half a minute.
 You start with 1,000 credits and a 20 tonne hold.
 
 1. Set course for **Meridian Station**, above Earth, and arrive on autopilot.
-2. Press **F** to request docking. The docking computer flies you in, and the Trade page opens.
+2. Press **F** to ask for clearance, and **F** again to let the docking computer fly you in. The Trade page opens.
 3. Pick a good. The right side shows what it sells for at every other station, and how far each is.
    Green buying prices are cheap for that good, and green selling prices are high.
 4. Buy, choose your next station with **Tab**, and press **P**. The ship launches and goes.
@@ -63,8 +63,8 @@ You start with 1,000 credits and a 20 tonne hold.
 
 Every place looks like the work it does. In orbit: Meridian's two counter-turning wheels, the container yard at Tranquility, a
 hollowed asteroid at Tharsis, Galileo's round fuel tanks and the science ring at Huygens. On the ground: a spaceport with a runway,
-a Moon mine with a launch rail, the old domes of Chryse, a mine under an awning, an ice drill, terraces for resting crews
-and a methane harbour.
+a Moon mine with a launch rail, the old domes of Chryse, a mine under an awning, an ice drill, terraces for resting crews,
+a methane harbour, and a works on Ceres that takes a whole asteroid apart.
 
 Windows and lamps glow and light the walls round them, hulls show dirt and reflect the world below, warning lights blink, and
 engines blow up dust as you land. On a slow computer, turn off "Glow and soft highlights" in the settings.
@@ -91,12 +91,34 @@ reputation, which raises the pay and opens better jobs. Missed deadlines and job
 To **scan**, arrive at a planet, moon or the Sun and press **R**, keeping the nose on it for 12 seconds. Each
 world's data sells once, at any station, from the **Inventory** page (**Y**), where its findings stay.
 
-While docked, the **Ship systems** page (**U**) sells fuel, repairs and two levels each of cargo hold, engines, fuel tank, scanner, impact shield, navigation
-computer and fuel scoop. The first computer docks the ship by itself on arrival.
+While docked, the **Ship** page (**U**) sells fuel, repairs and two levels each of cargo hold, engines, fuel tank, scanner, impact shield, navigation
+computer, fuel scoop and mining laser. The first computer docks the ship by itself on arrival.
+
+## Flying in by hand
+
+**F** near a station or port asks for clearance. From then on you can fly in yourself, or press **F** again and leave it to the computer.
+
+The centre display shows the way: a cross for how far you are off the line, your distance and closing speed, whether the nose is
+square to the berth, and one line of advice. Square frames of light hang along the way in. Close to the berth the **arrow keys slide**
+the ship sideways, up and down, and **Shift** with an arrow turns it. Come in below 35 m/s and the berth catches you.
+On the ground, stand over the pad, level the ship and sink below 30 m/s. A hard touch scrapes the hull.
+
+## Mining
+
+**In the asteroid belt**, between Mars and Jupiter, with Occator Works on **Ceres** as the port of call:
+
+1. Buy a **mining laser** on the Ship page and fly out to the belt.
+2. Press **T** to pick a rock, and again for another. The right display says what kind it is, and after a scan with **R** what it holds.
+3. Press **J** with the nose on it. The ship stops half a kilometre short.
+4. Press **B** to cut, and keep the nose on the rock. Each tonne goes into the hold. **B** again stops.
+
+**On solid moons and planets**: buy a **mining rig** on the Inventory page (2,600 cr, 5 t of the hold, five at most). Land on open ground,
+where the right display shows what lies below, and press **B** to set it up. It digs by itself while you are away, until its bunker is full.
+Come back, land beside it and press **B** to load the hold. The Inventory page lists your rigs and sets course for them.
 
 ## Other ships
 
-The right arrow on the **Ship systems** page turns to the **shipyard**. It compares every ship with yours and takes yours in part payment:
+The right arrow on the **Ship** page turns to the **shipyard**. It compares every ship with yours and takes yours in part payment:
 80% of its price, less for a worn hull, and half the price of its parts. Your cargo moves across, if it fits. Not every station sells every ship.
 
 | Ship | Made for | Price | Engines | Hold | |
@@ -125,8 +147,8 @@ the centre display shows its lowest and highest altitude. Thrust changes the orb
 
 ## Landing and low flight
 
-Ports stand on Earth, the Moon, Mars, Mercury, Europa, Callisto and Titan, with the same market, jobs and shipyard as
-the stations in orbit. Pick one with **Tab**, press **P**, and press **F** on arrival to land.
+Ports stand on Earth, the Moon, Mars, Mercury, Ceres, Europa, Callisto and Titan, with the same market, jobs and shipyard as
+the stations in orbit. Pick one with **Tab**, press **P**, and on arrival press **F** for clearance and **F** again for the landing computer.
 
 **F** also lands on open ground: near any world with a solid surface, the landing computer picks a level spot below.
 There is no landing on Venus, the gas and ice giants, Phobos or Deimos, or at sea.
@@ -148,7 +170,7 @@ with the pointer or with the ring in the middle of the view.
 - **Right display**: destination, distance, closing speed, arrival time, autopilot and job.
   *At this speed* is how long you would take without changing speed. *By autopilot* includes speeding up and braking.
 - **Strip** over the displays: date, time setting, messages, place and credits.
-- **Lower console**: six pages. The pilot leans in to use them, and Esc sits back.
+- **Lower console**: seven pages. The pilot leans in to use them, and Esc sits back.
 
 | Page | Key | |
 | --- | --- | --- |
@@ -156,10 +178,11 @@ with the pointer or with the ring in the middle of the view.
 | Map | M | The Solar System in 3D: drag to turn, scroll to zoom, click a body to select it |
 | Trade | K | Market while docked, best prices anywhere |
 | Missions | I | Job board while docked, jobs under way |
-| Inventory | Y | Cargo and survey findings |
-| Ship systems | U | Condition, fuel, repairs, parts; right arrow for the shipyard |
+| Inventory | Y | Cargo and survey findings; right arrow for mining rigs |
+| Ship | U | Condition, fuel, repairs, parts; right arrow for the shipyard |
+| Pilot | 7 | Ranks as trader, explorer and miner, lifetime figures; right arrow for every place seen |
 
-With a page open, **1** to **6** change page, the up and down arrows choose, and Enter presses the main button. In Trade, the left and
+**1** to **7** open a page at any time. The up and down arrows choose, and Enter presses the main button. In Trade, the left and
 right arrows set the tonnes, **B** buys and **N** sells.
 
 ## Controls
@@ -168,7 +191,7 @@ right arrows set the tonnes, **B** buys and **N** sells.
 | --- | --- |
 | W / S | Thrust forward / reverse |
 | Right button held | Steer with the mouse. The settings can swap this, so that the bare mouse steers and the right button looks |
-| Arrow keys | Pitch and turn without a mouse |
+| Arrow keys | Pitch and turn without a mouse. Near a berth with clearance: slide |
 | A / D | Turn left / right (can be switched to roll in the settings) |
 | Q / E | Roll |
 | Shift | Boost while thrusting: three times the power, 1.5 times the fuel per km/s |
@@ -177,9 +200,10 @@ right arrows set the tonnes, **B** buys and **N** sells.
 
 | Travelling | |
 | --- | --- |
-| T | Target the body nearest the nose |
+| T | Target the body nearest the nose. In the belt: pick a rock |
 | P | Autopilot on / off |
-| F | Dock at a station within 10 km, or land. While docked: launch. On the ground: take off |
+| F | Ask for clearance at a station within 10 km or a port. Again: let the computer fly in. Over open ground: land. Docked or landed: leave |
+| B | Mining laser on / off. On the ground: set up a rig, or load from it |
 | R | Scan the planet or moon you are at |
 | G | Enter or leave orbit |
 | J | Cruise: fly towards the nose as fast as is safe |
@@ -211,15 +235,16 @@ The help page also has three places to put a flight aside, and can write one to 
 
 ```
 src/
-  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, GameState, SaveSystem
+  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, GameState, SaveSystem
   sim/     OrbitalMechanics, SolarSystem, CelestialBody, Spacecraft, FlightPhysics,
-           Navigation, Atmosphere, TimeControl, Stations, Economy, Inventory, Missions. No Three.js and no DOM in here.
+           Navigation, Atmosphere, TimeControl, Stations, Economy, Inventory, Missions,
+           Approach, Asteroids, Rigs, Career. No Three.js and no DOM in here.
   data/    Planets and moons, stations, goods, ships, upgrades, survey findings, bright stars, coastlines
   cockpit/ Cabin geometry and materials, head camera, displays, and what they show
   render/  Renderer, planet textures and shaders, sky, ships, cameras, asteroids, sighting marks, 3D map
   audio/   Every sound, made with Web Audio, and what calls for each
   ui/      Title and help page, keyboard, mouse and controller, number formats
-tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, orbits, saves, cockpit sight lines, clear berths and pads
+tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, docking by hand, mining, ranks, orbits, saves, cockpit sight lines, clear berths and pads
 docs/      Architecture and simulation reference
 ```
 

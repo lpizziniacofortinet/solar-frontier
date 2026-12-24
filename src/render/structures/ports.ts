@@ -486,4 +486,57 @@ const kraken: PortDesign = {
   },
 };
 
-export const PORT_DESIGNS: Record<string, PortDesign> = { woomera, littrow, chryse, caloris, conamara, asgard, kraken };
+/** Occator Works, on Ceres: an asteroid held in a ring of cutting arms, salt pans, and a long rail that throws ingots into orbit. */
+const occator: PortDesign = {
+  palette: { hull: 0xd9d4c8, trim: 0xe07a24, accent: 0x3f6f74, light: 0xffc884, rock: 0x57504a, dark: 0x43444a },
+  beacon: [-190, 128, -170],
+  draw(k) {
+    field(k, [[160, 60]]);
+    // The catch: a boulder the size of a house block, half eaten, over a pit of rubble.
+    k.at(-190, 0, -170, 0.3, () => {
+      const rock = new THREE.IcosahedronGeometry(46, 3), p = rock.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i);
+        v.multiplyScalar(1 + 0.16 * Math.sin(v.x * 0.07 + 1) * Math.sin(v.y * 0.09 + 2) + 0.06 * Math.sin(v.z * 0.21 + v.x * 0.13));
+        // Terraces, where the saws have been.
+        if (v.x > 6) v.x = 6 + Math.floor((v.x - 6) / 11) * 4;
+        p.setXYZ(i, v.x, v.y * 0.86, v.z);
+      }
+      k.add('rock', rock, new THREE.Matrix4().makeTranslation(0, 62, 0));
+      k.ring('steel', 66, 3.4, 0, 24, 0, 30, 6); k.ring('trim', 66, 1.5, 0, 29, 0, 30, 5);
+      k.round(6, (i) => {
+        block(k, 'dark', 16, 10, 18, 70, -1, 0); k.beam('trim', [70, 6, 0], [72, 74, 0], 5, 6); k.beam('steel', [72, 74, 0], [44, 66, 0], 3.4, 6);
+        k.box('hull', 9, 9, 9, 71, 74, 0); if (i % 2) k.tube('hot', 1.5, 2.6, 5, 41, 65, 0, 8);
+        k.beam('steel', [66, 24, 0], [30, 36, 0], 2.6, 6);
+      });
+      for (let i = 0; i < 12; i++) { const a = i * 2.4, r = 14 + chance(i) * 26; k.add('rock', new THREE.IcosahedronGeometry(4 + chance(i + 5) * 6, 0), new THREE.Matrix4().makeTranslation(Math.cos(a) * r, 1, Math.sin(a) * r)); }
+      k.lattice('steel', 12, 6, 118, 9, 1.1, -92, -1, 0); k.beam('trim', [-92, 117, 0], [-10, 117, 0], 3); k.beam('steel', [-10, 117, 0], [-10, 104, 0], 0.8);
+    });
+    // Rubble goes up a covered belt to the smelter.
+    k.beam('hull', [-124, 6, -150], [-34, 40, -190], 8, 6); for (const [x, z, h] of [[-100, -161, 14], [-70, -174, 25]]) k.beam('steel', [x, -1, z], [x, h, z], 1.8);
+    block(k, 'dark', 74, 44, 46, 4, -1, -196); block(k, 'accent', 76, 3, 48, 4, 30, -196); block(k, 'hull', 40, 14, 30, 4, 43, -196);
+    for (let i = 0; i < 3; i++) { k.tube('hull', 5, 7, 54, 54 + i * 17, 26, -206, 16); k.tube('trim', 5.6, 5.8, 4, 54 + i * 17, 44, -206, 16); k.vent('steam', 54 + i * 17, 55, -206, [1.6, 3.4, 0], 5, 9); }
+    for (let i = 0; i < 5; i++) block(k, 'hot', 8, 5, 0.8, -22 + i * 13, 3, -172.7);
+    for (const y of [12, 20]) k.windows(9, 7, 4, 2.4, 4, y, -172.7, y);
+    // Salt pans, raked white, with their pumps.
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
+      const x = 170 + i * 66, z = -170 + j * 44;
+      block(k, 'hull', 60, 1.6, 38, x, -0.4, z); k.box('ice', 56, 0.6, 34, x, 1.1, z);
+      for (let n = 0; n < 3; n++) k.add('white', new THREE.ConeGeometry(4 + chance(i * 7 + j * 3 + n) * 3, 5, 9), new THREE.Matrix4().makeTranslation(x - 16 + n * 16, 3.4, z + (chance(n + i + j) - 0.5) * 18));
+    }
+    // The rail, on trestles that climb away to the south-west.
+    for (const s of [-1, 1]) k.beam('steel', [-110 + s * 4, 5, 70], [-400 + s * 4, 78, 330], 2.2);
+    for (let i = 0; i <= 10; i++) { const t = i / 10, x = -110 - 290 * t, z = 70 + 260 * t, h = 5 + 73 * t; k.ring('trim', 9, 0.9, x, h, z, 14, 5); k.beam('steel', [x - 6, -1, z - 6], [x, h, z], 1.5); k.beam('steel', [x + 6, -1, z + 6], [x, h, z], 1.5); }
+    block(k, 'accent', 30, 16, 24, -104, -1, 62); k.windows(3, 8, 4, 2.6, -104, 9, 74.3, 3);
+    // Quarters, dug in and heaped over against the cold.
+    for (const [x, z, r] of [[96, 176, 24], [150, 204, 18], [56, 214, 16]]) { habitat(k, x, z, r, 'hull', 0.55); k.add('rock', new THREE.TorusGeometry(r + 5, 5, 6, 22).rotateX(Math.PI / 2), new THREE.Matrix4().makeTranslation(x, 0, z)); }
+    tunnel(k, [96, 176], [150, 204], 5); tunnel(k, [96, 176], [56, 214], 5);
+    k.tube('hull', 7, 10, 40, -92, 19, -84, 14); cab(k, -92, 42, -84, 11, 10); mast(k, -92, 50, -84, 16);
+    for (let i = 0; i < 4; i++) sphere(k, 118 + i * 24, 128, 8);
+    stacks(k, -230, -40, 5, 6, 3, 9); hangar(k, -150, 10, 16, 44, 1.2);
+    road(k, [0, -60], [4, -172], 12); road(k, [60, 20], [122, 50], 10); road(k, [-60, 10], [-134, 14], 10); road(k, [40, 60], [90, 152], 9);
+    for (const [x, z, a] of [[12, -112, 1.5], [-90, 26, 0.1], [84, 120, 1]]) car(k, x, z, a);
+  },
+};
+
+export const PORT_DESIGNS: Record<string, PortDesign> = { woomera, littrow, chryse, caloris, occator, conamara, asgard, kraken };

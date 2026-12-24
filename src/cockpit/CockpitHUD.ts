@@ -1,6 +1,10 @@
+import { CUT_RANGE } from '../core/MinerDesk';
 import { commodity } from '../data/commodities';
 import type { GameEvent } from '../core/GameState';
 import type { Simulation, Snapshot } from '../core/Simulation';
+import { type Approach, CATCH, FINE_RANGE, FRAMES, PAD_CATCH, advice } from '../sim/Approach';
+import { ROCK_KINDS, rocksRound } from '../sim/Asteroids';
+import { bunkerOf, richnessName, storedIn } from '../sim/Rigs';
 import { AU, WARP_LEVELS } from '../sim/constants';
 import { orbitOf } from '../sim/FlightPhysics';
 import { freight, nextStop } from '../sim/Missions';
@@ -119,6 +123,8 @@ export class CockpitHUD {
   private destination(p: Painter): void {
     const { sim, course: c } = this;
     const { state, system } = sim;
+    if (state.rock && !state.autopilot) return this.rock(p);
+    if (state.landed && !state.docked && (sim.miner.nearRig || state.rigsAboard)) return this.digging(p);
     const target = state.targetId ? system.get(state.targetId) : null;
     title(p, 'DESTINATION', target ? kindOf(target) : '');
     p.text(24, 84, target?.name ?? 'None set', { size: 36, color: target ? INK.amber : INK.quiet, max: 592 });
@@ -151,6 +157,62 @@ export class CockpitHUD {
     } else p.text(24, 348, 'No jobs under way', { size: 21, color: INK.quiet });
   }
 
+  /** The asteroid that was picked out, and the work on it. */
+  private rock(p: Painter): void {
+    const { sim } = this, { state } = sim, fix = sim.miner.fix;
+    if (!fix) return;
+    const { rock } = fix, kind = ROCK_KINDS[rock.kind], cutter = specOf(state.ship).cutter;
+    title(p, 'ASTEROID', `${(rock.size * 2).toFixed(1)} km across`);
+    p.text(24, 84, rock.name, { size: 36, color: INK.amber });
+    p.text(616, 86, fix.known ? kind.name : 'not scanned', { size: 21, align: 'right', color: fix.known ? INK.green : INK.quiet, max: 360 });
+    const row = (i: number, name: string, value: string, color: string = INK.text) => {
+      p.text(24, 134 + i * 36, name, { size: 21, color: INK.quiet });
+      p.text(616, 134 + i * 36, value, { size: 25, align: 'right', color });
+    };
+    row(0, 'TO THE SURFACE', formatDistance(fix.gap), fix.gap <= CUT_RANGE ? INK.green : INK.text);
+    row(1, fix.closing < -0.005 ? 'MOVING AWAY AT' : 'CLOSING AT', `${formatSpeed(Math.abs(fix.closing))} km/s`);
+    row(2, 'WORTH CUTTING', fix.known ? `${fix.left} t` : '--', INK.cyan);
+    row(3, 'MADE OF', fix.known ? kind.goods.slice(0, 2).map(([g, share]) => `${commodity(g).name.split(' ')[0]} ${Math.round(share * 100)}%`).join(', ') : '--');
+    const on = state.drill !== null, ready = fix.gap <= CUT_RANGE && fix.facing && fix.left > 0;
+    p.rect(24, 272, 592, 42, on ? '#3a2408' : INK.panel);
+    if (on) p.rect(24, 272, Math.round(592 * state.drill!), 42, '#6b430c');
+    p.box(24, 272, 592, 42, on ? INK.amber : INK.line);
+    p.circle(48, 293, 7, on ? INK.amber : INK.line, 0);
+    p.text(70, 294, 'LASER', { size: 21, color: on ? INK.amber : INK.quiet });
+    p.text(604, 294, on ? `Cutting, ${sim.trade.cargoFree} t of room left` : !cutter ? 'No mining laser fitted' : ready ? 'Press B to cut' : fix.gap > CUT_RANGE ? (fix.facing ? 'Press J to close in' : 'Point the nose at it') : fix.left ? 'Point the nose at it' : 'Worked out',
+      { size: 21, align: 'right', color: on || ready ? INK.amber : INK.text, max: 440 });
+    p.text(24, 348, fix.known ? 'T picks another rock' : 'R scans it, T picks another', { size: 21, color: INK.quiet });
+  }
+
+  /** The ground under a ship that carries a rig, or stands beside one. */
+  private digging(p: Painter): void {
+    const { sim } = this, { state, system } = sim, rig = sim.miner.nearRig, ground = sim.miner.ground, world = system.get(state.landed!.bodyId);
+    title(p, rig ? 'MINING RIG' : 'GROUND SURVEY', world.name);
+    const good = rig?.good ?? ground?.good;
+    p.text(24, 84, good ? commodity(good).name : 'Protected', { size: 36, color: good ? INK.amber : INK.quiet });
+    const row = (i: number, name: string, value: string, color: string = INK.text) => {
+      p.text(24, 134 + i * 36, name, { size: 21, color: INK.quiet });
+      p.text(616, 134 + i * 36, value, { size: 25, align: 'right', color });
+    };
+    if (rig) {
+      const full = storedIn(rig, state.time), most = bunkerOf(rig.good);
+      row(0, 'IN THE BUNKER', `${full.toFixed(1)} of ${most} t`, INK.green);
+      p.bar(24, 156, 592, 10, full / most, INK.green);
+      row(1.4, 'DIGS', `${(rig.rate * 24).toFixed(1)} t a day`);
+      row(2.4, 'ROOM IN THE HOLD', `${sim.trade.cargoFree} t`);
+    } else if (ground) {
+      row(0, 'FOUND AS', ground.note);
+      row(1, 'QUALITY', richnessName(ground.richness), ground.richness > 1.3 ? INK.green : INK.text);
+      row(2, 'A RIG WOULD DIG', `${(ground.rate * 24).toFixed(1)} t a day`, INK.cyan);
+      row(3, 'RIGS ON BOARD', String(state.rigsAboard));
+    }
+    const no = rig ? null : sim.miner.refusal();
+    p.rect(24, 272, 592, 42, no ? INK.panel : '#3a2408');
+    p.box(24, 272, 592, 42, no ? INK.line : INK.amber);
+    p.text(320, 294, no ?? (rig ? 'Press B to load the hold' : 'Press B to set up a rig'), { size: 21, align: 'center', color: no ? INK.text : INK.amber, max: 570 });
+    p.text(24, 348, 'F to take off', { size: 21, color: INK.quiet });
+  }
+
   private status(target: CelestialBody | null, there: boolean): string {
     const { state, system } = this.sim;
     if (state.autopilot) {
@@ -159,6 +221,7 @@ export class CockpitHUD {
     }
     if (state.docked) return state.landed ? 'Landed' : 'Docked';
     if (state.landed) return 'On the ground';
+    if (state.clearance && !state.docking) return 'Cleared: by hand, or F';
     if (state.docking) {
       const ground = !!state.docking.site;
       return state.docking.phase === 'launch' ? (ground ? 'Taking off' : 'Leaving the station') : ground ? 'Landing, hands off' : 'Docking, hands off';
@@ -167,7 +230,7 @@ export class CockpitHUD {
     if (state.circling) return 'Entering orbit';
     if (state.stopping) return 'Stopping';
     if (state.cruise) return 'Cruising';
-    if (there) return target!.isStation ? `Press F to ${target!.kind === 'port' ? 'land' : 'dock'}` : 'You are here';
+    if (there) return target!.isStation ? `Press F for clearance` : 'You are here';
     return target ? 'Press P for autopilot' : 'Press Tab to choose';
   }
 
@@ -178,15 +241,18 @@ export class CockpitHUD {
     const { state, system } = sim;
     this.radar(p, 168, 172, 142, frame);
     p.line([336, 16, 336, 312]);
-    if (sim.surface) this.surface(p, frame); else this.chart(p, 568, 172, 142, frame);
+    const close = sim.closeIn ?? (state.docking && state.docking.phase !== 'launch' ? null : sim.approach);
+    if (close) this.wayIn(p, close); else if (sim.surface) this.surface(p, frame); else this.chart(p, 568, 172, 142, frame);
 
     const { ship } = state, ref = system.get(ship.refId);
     p.line([20, 322, 780, 322]);
-    p.text(24, 354, formatSpeed(length(state.assist ? sim.drift : ship.velocity)), { size: 38, color: INK.cyan });
-    p.text(172, 358, 'km/s', { size: 21, color: INK.quiet });
+    const metres = !!close && close.distance < FINE_RANGE, pace = length(state.assist ? sim.drift : ship.velocity);
+    p.text(24, 354, metres ? String(Math.round(pace * 1000)) : formatSpeed(pace), { size: 38, color: INK.cyan });
+    p.text(172, 358, metres ? 'm/s' : 'km/s', { size: 21, color: INK.quiet });
     const path = !state.assist && ref.mu > 0 ? orbitOf(ship.position, ship.velocity, ref.mu) : null;
     const high = (r: number) => Math.round(r - ref.radius).toLocaleString('en-GB');
     const falling = !!path && path.low < ref.surfaceRadius;
+    if (close) { p.text(780, 356, metres ? 'arrows slide, W S move' : 'fly to the way in', { size: 21, align: 'right', color: INK.quiet, max: 520 }); return; }
     p.text(780, 356, !path ? (sim.surface ? 'over the ground' : `relative to ${ref.name}`)
       : falling ? 'falling: path meets the surface' : `orbit ${high(path.low)} to ${high(path.high)} km`, { size: 21, align: 'right', color: falling ? INK.red : INK.quiet, max: 520 });
   }
@@ -213,6 +279,13 @@ export class CockpitHUD {
       .map((o) => ({ ...o, d: length(o.offset) }))
       .filter(({ body, d }) => body.id === state.targetId || (body.id !== state.docked && (body.kind === 'star' || d < (body.kind === 'port' ? 2500 : body.kind === 'station' ? 20_000 : 300_000))))
       .sort((a, b) => Number(b.body.id === state.targetId) - Number(a.body.id === state.targetId) || a.d - b.d);
+    if (state.ship.refId === 'sun') for (const rock of rocksRound(frame.shipPosition)) {
+      const offset = sub(rock.at, frame.shipPosition), picked = rock.id === state.rock;
+      if (!picked && length(offset) > 120) continue;
+      const at = plot(offset);
+      p.circle(at.x, at.y, picked ? 5 : 2, picked ? INK.amber : '#7d8f86', at.ahead ? 0 : 1.2);
+      if (picked) p.box(at.x - 9, at.y - 9, 18, 18, INK.amber, 2.5);
+    }
     const taken: [number, number, number][] = [];
     near.forEach(({ body, offset }, i) => {
       const at = plot(offset), isTarget = body.id === state.targetId;
@@ -226,6 +299,53 @@ export class CockpitHUD {
         p.text(at.x + (left ? -14 : 14), at.y, body.name, { size: 16, color: isTarget ? INK.amber : INK.text, align: left ? 'right' : 'left', max: 130 });
       }
     });
+  }
+
+  /**
+   * The way in to a berth or a pad, flown by hand. For a berth it is seen from the seat: the frame
+   * is the port and the cross is where the ship would arrive. A pad is seen from above, nose up.
+   */
+  private wayIn(p: Painter, a: Approach): void {
+    const { state, system } = this.sim, x = 470, y = 160, R = 108, l = 612, r = 780;
+    const catchAside = a.port ? PAD_CATCH.aside : CATCH.aside, m = (km: number) => (Math.abs(km) < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`);
+    const square = a.square >= (a.port ? PAD_CATCH.square : CATCH.square), placed = a.aside <= catchAside && (a.port || a.left > -0.01), slow = a.closing <= Math.max(a.limit, a.left * 0.5);
+    p.text(352, 28, system.get(a.id).name.toUpperCase(), { size: 18, color: INK.quiet, max: 260 });
+    p.circle(x, y, R, '#071a20', 0);
+    p.circle(x, y, R, '#2f737c', 2.5);
+    p.line([x - R, y, x + R, y], INK.faint); p.line([x, y - R, x, y + R], INK.faint);
+    // The scale tightens with the distance, so that there is always something to steer by.
+    const span = a.port ? Math.max(0.12, a.aside * 1.25) : Math.max(0.05, a.aside * 1.25), k = R / span;
+    if (a.port) {
+      // Along the ground: right, and ahead, as the nose lies.
+      const { ship } = state, nose = rotate(ship.attitude, { x: 0, y: 0, z: -1 }), away = sub(a.goal, ship.position);
+      const ahead = nose.x * away.x + nose.y * away.y + nose.z * away.z, px = x + a.right * k, py = y - ahead * k;
+      p.clip(x - R, y - R, R * 2, R * 2);
+      p.circle(px, py, 0.062 * k, placed ? INK.green : INK.amber, 3);
+      p.circle(px, py, Math.max(3, 0.03 * k), placed ? INK.green : INK.amber, 1.5);
+      p.line([px - 6, py, px + 6, py], INK.amber, 2); p.line([px, py - 6, px, py + 6], INK.amber, 2);
+      p.unclip();
+      p.poly([x, y - 13, x + 9, y + 10, x, y + 5, x - 9, y + 10], INK.cyan);
+    } else {
+      const behind = a.left < 0, px = x + a.right * k, py = y - a.up * k, h = Math.max(7, catchAside * k);
+      p.clip(x - R, y - R, R * 2, R * 2);
+      for (const f of FRAMES) if (f < a.left) { const s = h * (1 + 0.5 * Math.min(4, f / 0.25)); p.box(px - s, py - s, s * 2, s * 2, INK.faint, 1.5); }
+      p.box(px - h, py - h, h * 2, h * 2, behind ? INK.red : placed ? INK.green : INK.amber, 3);
+      // Where the nose points: straight in when it sits on the cross.
+      const out = rotate(conjugate(state.ship.attitude), a.out);
+      p.circle(x - out.x * R * 1.6, y + out.y * R * 1.6, 9, square ? INK.green : INK.amber, 2.5);
+      p.unclip();
+      p.line([x - 26, y, x - 8, y], INK.cyan, 2.5); p.line([x + 8, y, x + 26, y], INK.cyan, 2.5);
+      p.line([x, y - 26, x, y - 8], INK.cyan, 2.5); p.line([x, y + 8, x, y + 26], INK.cyan, 2.5);
+    }
+    const row = (at: number, name: string, value: string, fine: boolean) => {
+      p.text(l, at, name, { size: 17, color: INK.quiet });
+      p.text(r, at + 25, value, { size: 26, align: 'right', color: fine ? INK.green : INK.amber });
+    };
+    row(40, a.port ? 'HEIGHT' : 'TO THE CLAMPS', m(a.left), a.left > 0);
+    row(100, 'OFF THE LINE', m(a.aside), placed);
+    row(160, `${a.port ? 'SINKING' : 'CLOSING'}, MAX ${Math.round(a.limit * 1000)}`, `${Math.round(a.closing * 1000)} m/s`, slow);
+    row(220, a.port ? 'LEVEL' : 'NOSE OFF', `${Math.round((Math.acos(Math.min(1, a.square)) * 180) / Math.PI)}°`, square);
+    p.text(352, 298, advice(a), { size: 19, color: INK.amber, max: 430 });
   }
 
   /** The Sun's planets, or a planet's moons while the journey stays among them, seen from above. */
@@ -290,6 +410,11 @@ export class CockpitHUD {
       const edge = Math.max(x0 + 14, Math.min(x0 + w - 14, x)), color = isTarget ? INK.amber : INK.green;
       if (edge === x) p.poly([x, 72, x + 11, 92, x - 11, 92], color);
       else { const s = x < mid ? -1 : 1; p.poly([edge + s * 11, 82, edge - s * 7, 71, edge - s * 7, 93], color); }
+    }
+    for (const rig of state.rigs) {
+      if (rig.bodyId !== world.id) continue;
+      const to = sub(rotate(system.orientation(world, frame.eph), rig.site), up), x = at(bearing(to, up, world));
+      if (x > x0 + 8 && x < x0 + w - 8) p.poly([x, 74, x + 8, 82, x, 90, x - 8, 82], INK.cyan);
     }
     p.unclip();
     p.line([mid, 14, mid, 64], '#ffffff', 3);
@@ -366,15 +491,18 @@ export class CockpitHUD {
     key('CRUISE', 'J', () => sim.toggleCruise(), state.cruise);
     key('ASSIST', 'Z', () => sim.toggleAssist(), state.assist);
     key('STOP', 'X', () => sim.stop(), state.stopping);
-    key('ORBIT', 'G', () => sim.toggleOrbit(), state.circling || (!!path && path.low >= ref.surfaceRadius));
+    const wild = !!state.landed && !state.docked;
+    // There is no orbit to enter among the rocks or on the ground, so the key serves the miner there.
+    if (wild || state.rock || state.drill !== null) key('MINE', 'B', () => sim.miner.use(), state.drill !== null, state.drill === null && (wild ? !!sim.miner.nearRig || !sim.miner.refusal() : specOf(ship).cutter > 0 && (sim.miner.fix?.gap ?? 9) <= CUT_RANGE));
+    else key('ORBIT', 'G', () => sim.toggleOrbit(), state.circling || (!!path && path.low >= ref.surfaceRadius));
     key('NAV', 'Tab', () => on.open('nav'), page === 'nav');
     key('MAP', 'M', () => on.open('map'), page === 'map');
     key('TRADE', 'K', () => on.open('trade'), page === 'trade', !!state.docked && page !== 'trade');
     key('MISSIONS', 'I', () => on.open('missions'), page === 'missions');
     key('CARGO', 'Y', () => on.open('inventory'), page === 'inventory');
     key('SYSTEMS', 'U', () => on.open('systems'), page === 'systems');
-    key(state.scan ? 'SCANNING' : 'SCAN', 'R', () => sim.surveyor.toggle(), !!state.scan, !state.scan && !!world && !state.autopilot && sim.surveyor.wants(world));
-    key(state.docked ? 'LAUNCH' : state.landed ? 'TAKE OFF' : landing ? 'LAND' : 'DOCK', 'F', () => on.dock(), berthed, (nearStation || !!sim.portInRange) && !berthed && !state.autopilot);
+    key(state.scan ? 'SCANNING' : 'SCAN', 'R', () => sim.surveyor.toggle(), !!state.scan, !state.scan && !state.autopilot && (state.rock ? !sim.miner.fix?.known : !!world && sim.surveyor.wants(world)));
+    key(state.docked ? 'LAUNCH' : state.landed ? 'TAKE OFF' : state.clearance ? 'COMPUTER' : landing ? 'LAND' : 'DOCK', 'F', () => on.dock(), berthed, (nearStation || !!sim.portInRange) && !berthed && !state.autopilot);
     key('TARGET', 'T', () => on.target());
     key('VIEW', 'V C', () => on.view());
     key('HELP', 'H', () => on.menu());
@@ -393,7 +521,7 @@ export class CockpitHUD {
       ['Arrive at a world and press R to scan it', g.scanned], ['Fit an upgrade at a station (U)', g.upgraded],
     ] : [
       ['Fly to a station (Tab, then P)', g.docked || !!this.sim.portInRange || this.sim.system.get(state.ship.refId).kind === 'station'],
-      ['Press F close by to dock or land', g.docked],
+      ['Close by, press F twice: clearance, then the computer', g.docked],
       ['Buy goods marked green (K)', g.bought], ['Sell them for a profit elsewhere', g.sold],
     ];
     const next = steps.findIndex(([, done]) => !done);

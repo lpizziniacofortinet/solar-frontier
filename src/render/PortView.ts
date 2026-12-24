@@ -13,7 +13,7 @@ import { LAMPS, PORT_DESIGNS, type PortDesign } from './structures/ports';
 const BUILD_WITHIN = 250;
 
 /** How much dust a world's ground gives off. Woomera is tended, and ice does not blow about. */
-const SOIL: Record<string, number> = { earth: 0.3, mars: 1, europa: 0.35, callisto: 0.6, titan: 0.6 };
+const SOIL: Record<string, number> = { earth: 0.3, mars: 1, ceres: 0.7, europa: 0.35, callisto: 0.6, titan: 0.6 };
 
 /** A sheet over the ground that shows pools of lamplight, and shade close to the walls. */
 function floorLight(): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {

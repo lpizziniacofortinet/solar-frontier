@@ -1,32 +1,74 @@
 import * as THREE from 'three';
 import { AU } from '../sim/constants';
-import { type Vec3, length } from '../sim/math';
+import { CELL, REACH, ROCK_KINDS, type Rock, SPAN, TOUCH_SPEED, cellOf, density, inBelt, lump, rockTurn, rocksRound } from '../sim/Asteroids';
+import type { Vec3 } from '../sim/math';
 import { hash } from '../sim/random';
+import { NOISE } from './glsl';
 
 const COUNT = 5200;
-/** Rocks near the ship stand in a grid of cells, one to a cell, km. */
-const CELL = 60, REACH = 3;
-const SPAN = REACH * 2 + 1;
-const INNER = 2.1 * AU, OUTER = 3.35 * AU, THICK = 0.16 * AU;
+const THICK = 0.16 * AU;
 
-/** How thickly rocks are strewn at a distance from the Sun, 0 to 1, with the gaps that Jupiter keeps clear. */
-function density(au: number): number {
-  if (au < 2.1 || au > 3.35) return 0;
-  const gap = Math.min(...[2.5, 2.82, 2.95, 3.27].map((g) => Math.abs(au - g)));
-  return Math.min(1, gap / 0.04) * Math.min(1, (au - 2.1) / 0.15, (3.35 - au) / 0.2);
+/** The shape that the rules use too, so that what is seen is what is touched. */
+function boulder(detail: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const v = lump(new THREE.Vector3().fromBufferAttribute(p, i).normalize());
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  // Shared corners would be needed for smooth shading; the normal follows from the shape instead.
+  const at = (v: THREE.Vector3) => { const l = lump(v.normalize()); return new THREE.Vector3(l.x, l.y, l.z); };
+  const n = g.attributes.normal, ball = new THREE.IcosahedronGeometry(1, detail).attributes.position;
+  for (let i = 0; i < n.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(ball, i).normalize(), a = new THREE.Vector3(v.y, v.z, v.x).cross(v).normalize(), b = v.clone().cross(a), e = 0.02;
+    const du = at(v.clone().addScaledVector(a, e)).sub(at(v.clone().addScaledVector(a, -e))), dv = at(v.clone().addScaledVector(b, e)).sub(at(v.clone().addScaledVector(b, -e)));
+    const normal = du.cross(dv).normalize();
+    if (normal.dot(v) < 0) normal.negate();
+    n.setXYZ(i, normal.x, normal.y, normal.z);
+  }
+  return g;
 }
 
-/**
- * The main belt: a faint band of points from afar, and tumbling rocks round the ship inside it.
- * It is scenery. Real belts are far emptier, and nothing here can be hit.
- */
+/** Stone with pits and grit at every size, worked out from the place on the rock. */
+function stone(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0.04 });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vStone;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vStone;
+      ${NOISE}
+      float pits(vec3 p) {
+        ivec3 c = ivec3(floor(p)); float low = 0.0;
+        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+          vec3 h = hash3(c + ivec3(x, y, z)); float r = 0.18 + 0.42 * h.x * h.x, d = length(p - vec3(c + ivec3(x, y, z)) - h) / r;
+          low += r * ((d < 1.0 ? d * d - 1.0 : 0.0) + 0.35 * exp(-pow((d - 1.0) * 4.0, 2.0)));
+        }
+        return low;
+      }
+      float relief(vec3 p) { return pits(p * 2.6) * 0.11 + pits(p * 8.0 + 4.0) * 0.032 + fbm(p * 5.0, 7) * 0.13; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      float grit = fbm(vStone * 9.0 + 3.0, 5), hollow = pits(vStone * 2.6);
+      diffuseColor.rgb *= 0.62 + 0.75 * grit + 0.18 * hollow;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+        float h0 = relief(vStone), hx = relief(vStone + dFdx(vStone)) - h0, hy = relief(vStone + dFdy(vStone)) - h0;
+        float det = dot(sx, r1), scale = length(sx) / max(length(dFdx(vStone)), 1e-7);
+        vec3 grad = sign(det) * (hx * r1 + hy * r2) * scale;
+        normal = normalize(abs(det) * normal - grad);
+      }`);
+  };
+  return m;
+}
+
+/** The main belt: a faint band of points from afar, and the tumbling rocks round the ship inside it. */
 export class AsteroidView {
   readonly group = new THREE.Group();
   private readonly band: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly rocks: THREE.InstancedMesh;
-  private cell = '';
-  private readonly seeds: { at: THREE.Vector3; size: number; spin: THREE.Vector3; turn: number }[] = [];
+  /** The nearest rock, in finer detail. */
+  private readonly close: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly dummy = new THREE.Object3D();
+  private painted = '';
 
   constructor() {
     const positions = new Float32Array(COUNT * 3), light = new Float32Array(COUNT);
@@ -68,50 +110,44 @@ export class AsteroidView {
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
     this.band.frustumCulled = false;
-
-    const rock = new THREE.IcosahedronGeometry(1, 3), p = rock.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const v = new THREE.Vector3().fromBufferAttribute(p, i);
-      const k = 1 + 0.22 * Math.sin(v.x * 3.1 + 1) * Math.sin(v.y * 2.7 + 2) + 0.13 * Math.sin(v.z * 6.3 + v.x * 4) + 0.06 * Math.sin(v.y * 13 + v.z * 9);
-      p.setXYZ(i, v.x * k * 1.25, v.y * k * 0.8, v.z * k);
-    }
-    rock.computeVertexNormals();
-    this.rocks = new THREE.InstancedMesh(rock, new THREE.MeshStandardMaterial({ color: 0x8d8378, roughness: 1, flatShading: true }), SPAN ** 3);
+    this.rocks = new THREE.InstancedMesh(boulder(5), stone(), SPAN ** 3);
     this.rocks.frustumCulled = false;
-    this.group.add(this.band, this.rocks);
+    this.close = new THREE.Mesh(boulder(36), stone());
+    this.group.add(this.band, this.rocks, this.close);
   }
 
-  update(eye: Vec3, pixelRatio: number, seconds: number): void {
+  /** `time` turns the rocks. Above a certain `speed` they keep out of the ship's way. */
+  update(eye: Vec3, pixelRatio: number, time: number, speed: number, ceres: Vec3): void {
     this.band.position.set(-eye.x, -eye.y, -eye.z);
     this.band.material.uniforms.uScale.value = pixelRatio;
-    const r = length(eye);
-    this.rocks.visible = r > INNER && r < OUTER && Math.abs(eye.y) < THICK * 1.5;
-    if (!this.rocks.visible) { this.cell = ''; return; }
-
-    const cx = Math.floor(eye.x / CELL), cy = Math.floor(eye.y / CELL), cz = Math.floor(eye.z / CELL), cell = `${cx},${cy},${cz}`;
-    if (cell !== this.cell) {
-      this.cell = cell;
-      this.seeds.length = 0;
-      const chance = 0.45 * density(r / AU);
-      for (let i = 0; i < SPAN ** 3; i++) {
-        const x = cx + (i % SPAN) - REACH, y = cy + (Math.floor(i / SPAN) % SPAN) - REACH, z = cz + Math.floor(i / SPAN / SPAN) - REACH, id = `rock${x},${y},${z}`;
-        if (hash(id) > chance) continue;
-        const n = (k: string) => hash(id + k);
-        this.seeds.push({ at: new THREE.Vector3((x + n('x')) * CELL, (y + n('y')) * CELL, (z + n('z')) * CELL), size: 0.4 + 9 * n('s') ** 4,
-          spin: new THREE.Vector3(n('u') - 0.5, n('v') - 0.5, n('w') - 0.5).normalize(), turn: 0.02 + 0.1 * n('t') });
-      }
-    }
+    this.rocks.visible = this.close.visible = inBelt(eye);
+    if (!this.rocks.visible) return;
+    const all = rocksRound(eye), away = Math.max(0, Math.min(1, (speed - TOUCH_SPEED) / 3));
     const { dummy } = this;
-    this.seeds.forEach((s, i) => {
-      dummy.position.set(s.at.x - eye.x, s.at.y - eye.y, s.at.z - eye.z);
-      const d = dummy.position.length();
-      // Shrink away at the edge of the grid, and out of the ship's way.
-      dummy.scale.setScalar(Math.max(1e-4, s.size * Math.min(1, (REACH * CELL - d) / 60, (d - s.size * 1.6) / 4)));
-      dummy.quaternion.setFromAxisAngle(s.spin, seconds * s.turn);
+    let nearest: Rock | null = null, least = Infinity;
+    for (const r of all) { const d = Math.hypot(r.at.x - eye.x, r.at.y - eye.y, r.at.z - eye.z) - r.size; if (d < least) { least = d; nearest = r; } }
+    const colors = this.painted !== cellOf(eye);
+    // Ceres has swept its own neighbourhood clean.
+    const swept = (r: Rock) => Math.max(0, Math.min(1, (Math.hypot(r.at.x - ceres.x, r.at.y - ceres.y, r.at.z - ceres.z) - 900) / 60));
+    all.forEach((r, i) => {
+      dummy.position.set(r.at.x - eye.x, r.at.y - eye.y, r.at.z - eye.z);
+      const d = dummy.position.length(), step = Math.max(0, Math.min(1, (d - r.size * 1.6) / 4));
+      const size = Math.max(1e-4, r.size * Math.min(1, (REACH * CELL - d) / 60) * (1 - away * (1 - step)) * swept(r)), q = rockTurn(r, time);
+      dummy.quaternion.set(q.x, q.y, q.z, q.w);
+      dummy.scale.setScalar(r === nearest ? 1e-4 : size);
       dummy.updateMatrix();
       this.rocks.setMatrixAt(i, dummy.matrix);
+      if (colors) this.rocks.setColorAt(i, new THREE.Color(ROCK_KINDS[r.kind].color));
+      if (r !== nearest) return;
+      this.close.position.copy(dummy.position);
+      this.close.quaternion.copy(dummy.quaternion);
+      this.close.scale.setScalar(size);
+      this.close.material.color.set(ROCK_KINDS[r.kind].color);
     });
-    this.rocks.count = this.seeds.length;
+    this.close.visible = !!nearest;
+    this.painted = cellOf(eye);
+    this.rocks.count = all.length;
     this.rocks.instanceMatrix.needsUpdate = true;
+    if (this.rocks.instanceColor) this.rocks.instanceColor.needsUpdate = true;
   }
 }

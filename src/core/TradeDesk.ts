@@ -2,6 +2,7 @@ import { commodity } from '../data/commodities';
 import { type UpgradeKind, partPrice, upgrade } from '../data/upgrades';
 import { listing, quote, recordTrade, REPAIR_COST } from '../sim/Economy';
 import { cargoTonnes, held, load, unload } from '../sim/Inventory';
+import { RIG_LOAD } from '../sim/Rigs';
 import { freight } from '../sim/Missions';
 import { SPACECRAFT, WAYFARER, specOf, tradeIn } from '../sim/Spacecraft';
 import { Desk } from './Desk';
@@ -9,7 +10,7 @@ import { Desk } from './Desk';
 /** Buying and selling, services and the shipyard. All of it needs a berth. */
 export class TradeDesk extends Desk {
   get cargoFree(): number {
-    return specOf(this.state.ship).cargo - cargoTonnes(this.state.cargo) - freight(this.state.missions.active);
+    return specOf(this.state.ship).cargo - cargoTonnes(this.state.cargo) - freight(this.state.missions.active) - this.state.rigsAboard * RIG_LOAD;
   }
 
   /** The most that can be bought here with the money, space and stock there is. */
@@ -48,6 +49,7 @@ export class TradeDesk extends Desk {
     const profit = Math.round(income - unload(state.cargo, id, tonnes));
     state.credits += income;
     state.ledger.profit += profit;
+    state.career.traded += tonnes;
     recordTrade(state.market, state.docked, id, state.time, tonnes);
     if (profit > 0) state.guide.sold = true;
     this.logTrade(id, -tonnes, income, profit);

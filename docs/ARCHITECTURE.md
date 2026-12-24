@@ -6,7 +6,7 @@
   DOM. The tests run it directly in Node.
 - **One state object.** `GameState` is plain data and holds a whole game. `Simulation` is the
   only code that changes it, through command methods (`setTarget`, `toggleAutopilot`, `stop`)
-  and `tick()`. Three desks hold the rules that are not about flying: `sim.trade` (market, services, shipyard), `sim.jobs` and `sim.surveyor`. The interface reads state and calls commands.
+  and `tick()`. Four desks hold the rules that are not about flying: `sim.trade` (market, services, shipyard), `sim.jobs`, `sim.surveyor` and `sim.miner`. The interface reads state and calls commands.
 - **Fixed ticks, smooth frames.** Physics runs at exactly 60 ticks a second. Each drawn frame
   blends the last two ticks, so motion is smooth on any display.
 
@@ -20,7 +20,7 @@ The brief's module names, and where each one lives:
 | Renderer | `render/Renderer.ts`, with `BodyView`, `PlanetBaker`, `SkyView`, `OrbitLines`, `ShipView`, `CameraRig`, `MapView`; `grain`, `plating` and `RockView` for surfaces |
 | SolarSystem, CelestialBody, OrbitalMechanics | `sim/` |
 | Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts`, air and heat in `sim/Atmosphere.ts` |
-| TradeDesk, JobDesk, SurveyDesk | `core/`, each a part of `Simulation` |
+| TradeDesk, JobDesk, SurveyDesk, MinerDesk | `core/`, each a part of `Simulation` |
 | Ships | figures in `data/ships.ts`, looks in `render/ships/`, outlines for the displays in `cockpit/plans.ts` |
 | CabinLight, CockpitGeometry, CockpitMaterials, CockpitScreens, CockpitHUD, CockpitCamera | `cockpit/`, put together in `Cockpit.ts` |
 | Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
@@ -31,6 +31,9 @@ The brief's module names, and where each one lives:
 | SaveSystem | `core/SaveSystem.ts` |
 | Stations | `sim/Stations.ts` (docking computer), `render/StationView.ts`, `render/PortView.ts`, `render/structures/`, `cockpit/pages/TradePage.ts` |
 | Economy, Inventory | `sim/Economy.ts`, `sim/Inventory.ts` |
+| Flying in by hand | `sim/Approach.ts` (guidance and catch), `render/WorkView.ts` (frames of light) |
+| Mining | `sim/Asteroids.ts`, `sim/Rigs.ts`, `data/deposits.ts`, `core/MinerDesk.ts`, `render/AsteroidView.ts`, `render/WorkView.ts` |
+| Pilot's record | `sim/Career.ts`, `cockpit/pages/PilotPage.ts` |
 | Missions | `sim/Missions.ts` (job boards), `cockpit/pages/MissionsPage.ts`, `ui/missionText.ts` |
 
 ## One frame
@@ -88,7 +91,7 @@ How the design serves them:
 - **The cabin turns with the ship and the head turns inside it** (`CockpitCamera`). Sunlight is the same light as outside, with
   a finer shadow map, so shadows of the window frames move over the console as the ship turns.
 - The outside view shows the same displays along its foot. Opening a page takes the pilot back to the seat.
-- `render/AsteroidView.ts` is scenery only: a band of points, and rocks near the ship inside the belt. They cannot be hit.
+- `render/AsteroidView.ts` draws the belt as a band of points, and the rocks near the ship that `sim/Asteroids.ts` places there.
 
 ## Worlds and surroundings
 
@@ -127,6 +130,14 @@ How the design serves them:
 - **Upgrades** are levels in `ShipState.upgrades`. `specOf(ship)` returns the ship's figures with them applied, and
   is the only way the rest of the code reads those figures. Each level works out new figures from the ship as built, so it suits every ship. To add one, add it to `data/upgrades.ts`.
 - **Scans** run on real time with the nose held on the body. `data/surveys.ts` holds the findings and their value.
+
+## Mining and ranks
+
+- **Rocks are calculated, not stored.** `sim/Asteroids.ts` gives each cube of the belt its rocks from the cube's own number, so a rock is
+  always in the same place with the same contents. `GameState` keeps only the picked rock, what has been assayed and what has been cut away.
+- **Rigs** are saved as the place, the good, the rate and the time of the last visit. What is in the bunker follows from the date.
+- **Ranks** are ladders in `sim/Career.ts`: a list of names with the score each needs. `Career` holds the lifetime figures behind the scores.
+  Old saves get theirs worked out from what they do hold.
 
 ## Ships
 

@@ -3,8 +3,9 @@ import { type Settings, loadGame, loadSettings, loadSlot, parse, saveGame, saveS
 import { type GameState, neutralControls } from './GameState';
 import { Sound } from '../audio/Sound';
 import { type Scene, cuesBetween, sceneOf } from '../audio/cues';
+import { rocksRound } from '../sim/Asteroids';
 import { TICK } from '../sim/constants';
-import { dot, normalize, sub } from '../sim/math';
+import { dot, length, normalize, sub } from '../sim/math';
 import { route } from '../sim/Navigation';
 import { noseOf } from '../sim/Spacecraft';
 import { Renderer } from '../render/Renderer';
@@ -22,12 +23,14 @@ type Panel = 'none' | 'console' | 'menu';
 const AUTOSAVE_SECONDS = 10;
 /** Pixels of looking round a second with the stick of a controller held over. */
 const PAD_LOOK = 700;
+/** Rocks further off than this are not picked out, km. */
+const ROCK_SIGHT = 170;
 /** Drop simulated time instead of spiralling when the machine cannot keep up. */
 const MAX_TICKS_PER_FRAME = 6;
 
 /** Keys that work a switch, and so click. */
-const KEYS = new Set(['Tab', ...[...'MKIYUCVFRGPJZXTOL'].map((k) => `Key${k}`), 'Period', 'Comma', 'BracketLeft', 'BracketRight']);
-const PAGE_KEYS = /^(Digit[1-6]|Enter|Escape|Arrow\w+|Key[BN])$/;
+const KEYS = new Set(['Tab', ...[...'MKIYUCVFRGPJZXTOLB'].map((k) => `Key${k}`), 'Period', 'Comma', 'BracketLeft', 'BracketRight']);
+const PAGE_KEYS = /^(Digit[1-7]|Enter|Escape|Arrow\w+|Key[BN])$/;
 
 /** Connects simulation, renderer and interface, and runs the main loop. */
 export class Engine {
@@ -120,10 +123,12 @@ export class Engine {
     const dt = Math.min(elapsed, 0.1);
     this.input.pad.poll();
     const { lookX, lookY } = this.input.pad.motion;
-    if ((lookX || lookY) && this.panel === 'none') this.input.onLook(lookX * PAD_LOOK * dt, lookY * PAD_LOOK * dt);
+    // Close to a berth the second stick slides the ship instead.
+    const close = !!sim.closeIn || (!!sim.state.docking && sim.state.docking.phase !== 'launch');
+    if (!close && (lookX || lookY) && this.panel === 'none') this.input.onLook(lookX * PAD_LOOK * dt, lookY * PAD_LOOK * dt);
     sim.mapOpen = this.panel === 'console' && this.hud.console.page === 'map';
     if (this.panel !== 'menu') {
-      sim.input = this.panel === 'none' ? this.input.read(dt) : neutralControls();
+      sim.input = this.panel === 'none' ? this.input.read(dt, close) : neutralControls();
       this.accumulator += dt;
       let ticks = 0;
       while (this.accumulator >= TICK && ticks < MAX_TICKS_PER_FRAME) {
@@ -150,7 +155,7 @@ export class Engine {
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
     renderer.effects = this.settings.effects;
-    renderer.draw(sim.state, sim.air, snapshot, seconds, dt, {
+    renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null }, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],
       band: this.panel === 'none', aiming: locked && rig.mode === 'cockpit', over: !!this.over,
@@ -261,6 +266,8 @@ export class Engine {
       if (this.hud.console.key(code)) return this.hud.refresh();
     }
     this.hud.refresh();
+    const digit = /^Digit([1-7])$/.exec(code);
+    if (digit) return this.openPage(PAGES[Number(digit[1]) - 1][0]);
     switch (code) {
       case 'Tab': return this.openPage('nav');
       case 'KeyM': return this.openPage('map');
@@ -276,6 +283,7 @@ export class Engine {
         return this.look(view);
       }
       case 'KeyF': return this.dockKey();
+      case 'KeyB': return sim.miner.use();
       case 'KeyR': return sim.surveyor.toggle();
       case 'KeyG': return sim.toggleOrbit();
       case 'KeyP': return sim.toggleAutopilot();
@@ -321,11 +329,20 @@ export class Engine {
     const { state, system, eph } = this.sim;
     const nose = noseOf(state.ship);
     const ship = this.sim.snapshot(1).shipPosition;
-    let best: string | null = null, closest = Math.cos(0.35);
+    let best: string | null = null, rock: string | null = null, closest = Math.cos(0.35);
     for (const body of system.bodies) {
       const d = dot(nose, normalize(sub(eph.position[body.id], ship)));
       if (d > closest) { closest = d; best = body.id; }
     }
+    // In the belt, a rock near the nose comes before a world far behind it.
+    if (state.ship.refId === 'sun') for (const r of rocksRound(ship)) {
+      const to = sub(r.at, ship), d = length(to), towards = dot(nose, normalize(to));
+      if (d > ROCK_SIGHT || towards < Math.cos(0.35) || r.id === state.rock) continue;
+      const near = towards - d * 2e-4;
+      if (!rock || near > closest) { closest = near; rock = r.id; }
+    }
+    if (rock) return this.sim.miner.select(rock);
+    this.sim.miner.select(null);
     if (best) this.sim.setTarget(best);
     else this.hud.notify({ text: 'Nothing ahead to target', level: 'info' });
   }

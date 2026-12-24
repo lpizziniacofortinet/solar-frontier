@@ -22,7 +22,7 @@ const run = (sim: Simulation, seconds: number, until: () => boolean) => {
 };
 const berthAt = (sim: Simulation, id: string) => {
   Object.assign(sim.state.ship, { refId: id, position: vec(2.5, 0, 0), velocity: vec() });
-  sim.dockOrLaunch();
+  sim.useComputer();
   run(sim, 90, () => sim.state.docked === id);
 };
 const fly = (sim: Simulation, id: string) => {
@@ -33,7 +33,7 @@ const fly = (sim: Simulation, id: string) => {
 };
 const goTo = (sim: Simulation, id: string) => {
   fly(sim, id);
-  if (!sim.state.docked) sim.dockOrLaunch();
+  if (!sim.state.docked) sim.useComputer();
   run(sim, 90, () => sim.state.docked === id);
 };
 /** Dock somewhere on a day when the board has a job of this kind, and take it. */

@@ -45,6 +45,8 @@ export interface SpacecraftSpec {
   autoDock: boolean;
   /** Multiplier on fuel used by the autopilot. */
   thrift: number;
+  /** Tonnes a second that the mining laser cuts, or 0 without one. */
+  cutter: number;
   /** Speed of the fuel scoop, or 0 without one. */
   scoop: number;
 }

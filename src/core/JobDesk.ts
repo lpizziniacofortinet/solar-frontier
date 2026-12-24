@@ -54,6 +54,7 @@ export class JobDesk extends Desk {
     state.reputation = Math.min(100, Math.max(0, state.reputation + (success ? m.honour : -4)));
     if (!success) return this.say(`Job for ${this.system.get(m.from).name} ${why}`, 'warn');
     missions.completed++;
+    state.career.wages += m.reward;
     state.credits += m.reward;
     state.guide.jobDone = true;
     this.say(`Job done for ${this.system.get(m.from).name}: ${m.reward.toLocaleString('en-GB')} cr`, 'good');

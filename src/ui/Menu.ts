@@ -8,15 +8,16 @@ const CONTROLS: [string, [string, string][]][] = [
   ['Flying', [
     ['W  S', 'Thrust forward, reverse'], ['Arrows', 'Pitch and turn'], ['A  D', 'Turn left, right'], ['Q  E', 'Roll left, right'],
     ['Shift', 'Boost while thrusting'], ['X', 'Stop the ship'], ['Z', 'Flight assist on, off'],
+    ['Arrows', 'Close to a berth: slide sideways, up, down'],
     ['Right drag', 'Steer with the mouse'],
   ]],
   ['Travelling', [
-    ['T', 'Target the body ahead'], ['P', 'Autopilot'],
-    ['F', 'Dock, land, take off'], ['R', 'Scan a planet or moon'], ['G', 'Enter, leave orbit'], ['J', 'Cruise towards the nose'], ['.  ,', 'Time faster, slower'],
+    ['T', 'Target the world or rock ahead'], ['P', 'Autopilot'],
+    ['F', 'Clearance; again for the computer; take off'], ['R', 'Scan a world or a rock'], ['B', 'Mining laser, mining rig'], ['G', 'Enter, leave orbit'], ['J', 'Cruise towards the nose'], ['.  ,', 'Time faster, slower'],
   ]],
   ['Cockpit', [
     ['Mouse', 'Look round (click the window first, Esc lets go)'], ['Click', 'Press any lit key or screen'], ['Wheel', 'Look closer'],
-    ['Tab  M', 'Navigation, map'], ['K  I', 'Trade, missions'], ['Y  U', 'Inventory, ship systems'], ['1 to 6', 'Change page on the lower console'],
+    ['Tab  M', 'Navigation, map'], ['K  I', 'Trade, missions'], ['Y  U', 'Inventory, ship'], ['1 to 7', 'Open a page of the lower console'],
   ]],
   ['Views', [
     ['C', 'Cockpit, look straight ahead'], ['V', 'Outside: mouse steers, right drag looks round'],

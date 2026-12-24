@@ -15,7 +15,7 @@ const LAYERS: Layer[] = [
 /** Stones per cell, and their colour. Worlds not listed here have none. */
 const STONES: Record<string, { share: number; color: number }> = {
   mercury: { share: 0.75, color: 0x7d7268 }, moon: { share: 0.7, color: 0x8a8885 }, mars: { share: 0.8, color: 0x774a2e }, earth: { share: 0.22, color: 0x6a6860 },
-  europa: { share: 0.3, color: 0xd0cbbf }, ganymede: { share: 0.55, color: 0x7d766b }, callisto: { share: 0.75, color: 0x5d5449 }, enceladus: { share: 0.4, color: 0xe8eef4 }, titan: { share: 0.45, color: 0x7a5a2e },
+  ceres: { share: 0.7, color: 0x6c6862 }, europa: { share: 0.3, color: 0xd0cbbf }, ganymede: { share: 0.55, color: 0x7d766b }, callisto: { share: 0.75, color: 0x5d5449 }, enceladus: { share: 0.4, color: 0xe8eef4 }, titan: { share: 0.45, color: 0x7a5a2e },
 };
 /** New stones placed in one frame, so that moving over fresh ground never holds a frame up. */
 const PER_FRAME = 90;

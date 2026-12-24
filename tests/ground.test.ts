@@ -89,6 +89,9 @@ describe('landing', () => {
     expect((sim.state.time - t0) / planned).toBeGreaterThan(0.6);
     expect((sim.state.time - t0) / planned).toBeLessThan(1.8);
     sim.dockOrLaunch();
+    expect(sim.state.clearance).toBe(id);
+    expect(sim.state.docking).toBeNull();
+    sim.dockOrLaunch();
     expect(sim.state.docking?.stationId).toBe(id);
     expect(run(sim, 90, () => sim.state.docked === id)).toBeLessThan(80);
     expect(sim.state.docked).toBe(id);

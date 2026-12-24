@@ -22,6 +22,7 @@ export class SurveyDesk extends Desk {
   toggle(): void {
     const { state } = this;
     if (state.scan) { state.scan = null; return this.say('Scan stopped'); }
+    if (state.rock) return this.sim.miner.assay();
     const id = this.inRange;
     if (!id) return this.say('Nothing in scanning range. Fly to a planet or moon first.', 'warn');
     const { name } = this.system.get(id);
@@ -41,6 +42,7 @@ export class SurveyDesk extends Desk {
     const { state } = this;
     const { scan } = state;
     if (!scan) return;
+    if (!this.system.has(scan.bodyId)) return this.sim.miner.readRock();
     const { name } = this.system.get(scan.bodyId);
     if (this.inRange !== scan.bodyId || !this.facing) {
       state.scan = null;
@@ -72,6 +74,7 @@ export class SurveyDesk extends Desk {
     if (!state.docked || !value) return;
     for (const s of Object.values(state.surveys)) s.sold = true;
     state.credits += value;
+    state.career.data += value;
     this.say(`Survey data sold for ${value.toLocaleString('en-GB')} cr`, 'good');
   }
 }
