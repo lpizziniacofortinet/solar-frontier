@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parse, serialize } from '../src/core/SaveSystem';
 import { START_TIME, Simulation } from '../src/core/Simulation';
-import { COMMODITIES } from '../src/data/commodities';
+import { COMMODITIES, banned } from '../src/data/commodities';
 import { STATIONS } from '../src/data/stations';
 import { DAY } from '../src/sim/constants';
 import { listing, market, quote, recordTrade } from '../src/sim/Economy';
@@ -34,11 +34,12 @@ const travel = (sim: Simulation, id: string) => {
 
 describe('economy', () => {
   it('has complete data and sane prices for ten years', () => {
-    expect(COMMODITIES).toHaveLength(10);
+    expect(COMMODITIES).toHaveLength(12);
     for (const s of STATIONS) expect(Object.keys(s.needs).sort()).toEqual(COMMODITIES.map((c) => c.id).sort());
     for (const s of ids) for (let d = 0; d < 3650; d += 13) for (const l of market({}, s, START_TIME + d * DAY)) {
       expect(l.level).toBeGreaterThan(0.3);
-      expect(l.level).toBeLessThan(2);
+      // Goods that are banned at a place cost far more there.
+      expect(l.level).toBeLessThan(banned(l.id, s) ? 3 : 2);
       expect(l.sell).toBeLessThan(l.buy);
       expect(l.stock).toBeGreaterThanOrEqual(0);
     }

@@ -20,12 +20,17 @@ export interface Career {
   /** Percent of a tank gathered by scoop. */
   scooped: number;
   shipsLost: number;
+  /** Pirates destroyed, points for how hard they were, and what was paid for them. */
+  kills: number;
+  fought: number;
+  bounties: number;
+  rescued: number;
   /** Worlds that this pilot has stood on. */
   landedOn: string[];
 }
 
 export const createCareer = (): Career => ({
-  distance: 0, time: 0, topSpeed: 0, dockings: 0, landings: 0, byHand: 0, traded: 0, mined: 0, wages: 0, data: 0, scooped: 0, shipsLost: 0, landedOn: [],
+  distance: 0, time: 0, topSpeed: 0, dockings: 0, landings: 0, byHand: 0, traded: 0, mined: 0, wages: 0, data: 0, scooped: 0, shipsLost: 0, kills: 0, fought: 0, bounties: 0, rescued: 0, landedOn: [],
 });
 
 /** The record of a pilot whose save is older than these figures: what can still be told from the rest of it. */
@@ -38,12 +43,13 @@ export function careerFrom(s: Pick<GameState, 'missions' | 'surveys' | 'ledger'>
   };
 }
 
-export type Ladder = 'trade' | 'explorer' | 'miner';
+export type Ladder = 'trade' | 'explorer' | 'miner' | 'combat';
 /** Titles, each with the score it takes. */
 export const LADDERS: Record<Ladder, { name: string; unit: string; rungs: [number, string][] }> = {
   trade: { name: 'Trade', unit: 'cr earned', rungs: [[0, 'Newcomer'], [2_000, 'Pedlar'], [10_000, 'Dealer'], [35_000, 'Merchant'], [100_000, 'Broker'], [250_000, 'Magnate'], [600_000, 'Tycoon'], [1_500_000, 'Elite']] },
   explorer: { name: 'Explorer', unit: 'points', rungs: [[0, 'Newcomer'], [400, 'Sightseer'], [1_500, 'Scout'], [3_500, 'Surveyor'], [6_500, 'Trailblazer'], [10_000, 'Pathfinder'], [15_000, 'Pioneer'], [19_000, 'Elite']] },
   miner: { name: 'Miner', unit: 't dug', rungs: [[0, 'Newcomer'], [10, 'Digger'], [60, 'Driller'], [200, 'Prospector'], [600, 'Foreman'], [1_500, 'Mine captain'], [4_000, 'Rock baron'], [10_000, 'Elite']] },
+  combat: { name: 'Combat', unit: 'points', rungs: [[0, 'Peaceful'], [10, 'Watchful'], [40, 'Handy'], [120, 'Marksman'], [300, 'Gunner'], [700, 'Veteran'], [1_500, 'Ace'], [3_500, 'Elite']] },
 };
 
 export function score(state: GameState, ladder: Ladder): number {
@@ -54,6 +60,7 @@ export function score(state: GameState, ladder: Ladder): number {
     case 'explorer': return state.visited.length * 100 + career.landedOn.length * 300
       + Object.keys(state.surveys).reduce((sum, id) => sum + (SURVEYS[id]?.value ?? 0), 0);
     case 'miner': return Math.floor(career.mined);
+    case 'combat': return Math.floor(career.fought);
   }
 }
 

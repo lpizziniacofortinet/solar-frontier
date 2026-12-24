@@ -1,4 +1,4 @@
-import { COMMODITIES, commodity } from '../data/commodities';
+import { COMMODITIES, banned, commodity } from '../data/commodities';
 import { station } from '../data/stations';
 import { DAY } from './constants';
 import { clamp } from './math';
@@ -51,7 +51,8 @@ function scarcity(stationId: string, id: string, time: number): number {
 const need = (stationId: string, id: string): number => station(stationId)?.needs[id] ?? 0;
 
 function naturalPrice(stationId: string, id: string, time: number): number {
-  return commodity(id).price * (1 + 0.38 * need(stationId, id)) * (1 + 0.28 * scarcity(stationId, id, time));
+  // Where a good is banned, only the back door deals in it, and pays for the risk.
+  return (banned(id, stationId) ? 1.45 : 1) * commodity(id).price * (1 + 0.38 * need(stationId, id)) * (1 + 0.28 * scarcity(stationId, id, time));
 }
 
 export function impactAt(impacts: MarketImpacts, stationId: string, id: string, time: number): number {
@@ -74,7 +75,7 @@ export function listing(impacts: MarketImpacts, stationId: string, id: string, t
     id,
     buy: middle * (1 + MARGIN),
     sell: middle * (1 - MARGIN),
-    stock: Math.max(0, Math.round(volume * clamp(0.5 - 0.55 * n - 0.3 * s, 0, 1.5) + impact)),
+    stock: banned(id, stationId) ? 0 : Math.max(0, Math.round(volume * clamp(0.5 - 0.55 * n - 0.3 * s, 0, 1.5) + impact)),
     demand: Math.max(0, Math.round(volume * clamp(0.5 + 0.55 * n + 0.3 * s, 0.05, 1.5) - impact)),
     level: middle / price,
     trend: middle / before - 1,

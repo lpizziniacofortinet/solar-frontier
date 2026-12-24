@@ -112,10 +112,31 @@ export class CockpitHUD {
       p.text(616, 346, note, { size: 20, align: 'right', color, max: 270 });
       return;
     }
+    if (this.fighting) return this.guns(p);
     const goods = Object.entries(state.cargo).sort((a, b) => b[1].tonnes - a[1].tonnes).map(([id, c]) => `${commodity(id).name} ${c.tonnes}`);
     const booked = freight(state.missions.active);
     if (booked) goods.unshift(`For jobs ${booked}`);
     p.text(24, 346, goods.length ? goods.join(', ') : 'Hold empty', { size: 21, color: goods.length ? INK.text : INK.quiet, max: 592 });
+  }
+
+  /** Whether the ship is in a fight, or was a moment ago. */
+  private get fighting(): boolean {
+    const { fleet, state } = this.sim, { ship } = state, spec = specOf(ship);
+    return !state.docked && (fleet.hostiles.length > 0 || ship.gunHeat > 1 || ship.screen < spec.screen - 1 || (fleet.guns.length > 0 && fleet.contact?.kind === 'pirate'));
+  }
+
+  /** Shield, charge and gun heat, side by side. */
+  private guns(p: Painter): void {
+    const { fleet, state } = this.sim, { ship } = state, spec = specOf(ship), w = 184;
+    const bar = (i: number, name: string, value: string, share: number, color: string) => {
+      const x = 24 + i * (w + 20);
+      p.text(x, 338, name, { size: 18, color: INK.quiet });
+      p.text(x + w, 338, value, { size: 20, align: 'right', color });
+      p.bar(x, 355, w, 10, Math.min(1, Math.max(0, share)), color);
+    };
+    if (spec.screen) bar(0, 'SHIELD', String(Math.round(ship.screen)), ship.screen / spec.screen, ship.screen < spec.screen * 0.25 ? INK.red : INK.cyan); else bar(0, 'SHIELD', 'none', 0, INK.quiet);
+    bar(1, 'CHARGE', String(Math.round(ship.charge)), ship.charge / spec.power, ship.charge < 15 ? INK.red : INK.cyan);
+    bar(2, fleet.jammed ? 'TOO HOT' : 'GUNS', fleet.rackLeft === null ? `${Math.round(ship.gunHeat)}%` : `${fleet.rackLeft} msl`, ship.gunHeat / 100, fleet.jammed ? INK.red : ship.gunHeat > 70 ? INK.amber : INK.cyan);
   }
 
   // --- Right: the destination -------------------------------------------
@@ -123,6 +144,7 @@ export class CockpitHUD {
   private destination(p: Painter): void {
     const { sim, course: c } = this;
     const { state, system } = sim;
+    if (sim.fleet.contact && !state.docked) return this.contact(p);
     if (state.rock && !state.autopilot) return this.rock(p);
     if (state.landed && !state.docked && (sim.miner.nearRig || state.rigsAboard)) return this.digging(p);
     const target = state.targetId ? system.get(state.targetId) : null;
@@ -155,6 +177,40 @@ export class CockpitHUD {
       p.text(24, 348, `Job: ${system.get(nextStop(job)).name}${more}`, { size: 21, color: INK.green, max: 380 });
       p.text(616, 348, `${formatDuration(left)} left`, { size: 21, align: 'right', color: left < job.allowance * 0.25 ? INK.red : INK.quiet });
     } else p.text(24, 348, 'No jobs under way', { size: 21, color: INK.quiet });
+  }
+
+  /** Another ship: who it is, how it stands, and what can be done about it. */
+  private contact(p: Painter): void {
+    const { sim } = this, { fleet, state, system } = sim, c = fleet.contact!, spec = specOf(c.ship), foe = fleet.isHostile(c);
+    title(p, c.kind === 'pod' ? 'CANISTER' : c.kind === 'wreck' ? 'WRECK' : foe ? 'HOSTILE SHIP' : 'SHIP', c.kind === 'pod' ? '' : spec.name);
+    p.text(24, 84, c.name, { size: 36, color: foe ? INK.red : INK.amber, max: 400 });
+    p.text(616, 86, c.kind === 'pirate' ? 'Pirate' : c.kind === 'patrol' ? 'Police' : c.kind === 'trader' ? 'Trader' : '', { size: 21, align: 'right', color: c.kind === 'pirate' ? INK.red : INK.green });
+    const row = (y: number, name: string, value: string, color: string = INK.text) => {
+      p.text(24, y, name, { size: 21, color: INK.quiet });
+      p.text(616, y, value, { size: 25, align: 'right', color, max: 400 });
+    };
+    const gap = fleet.gap(c), closing = fleet.closing(c);
+    row(130, 'DISTANCE', formatDistance(gap), foe && gap < 4 ? INK.red : INK.text);
+    row(164, closing < -0.005 ? 'MOVING AWAY AT' : 'CLOSING AT', `${formatSpeed(Math.abs(closing))} km/s`);
+    if (c.kind === 'trader' || c.kind === 'pirate' || c.kind === 'patrol') {
+      const half = 286, bar = (x: number, name: string, share: number, color: string) => { p.text(x, 196, name, { size: 18, color: INK.quiet }); p.bar(x + 82, 191, half - 82, 11, Math.max(0, Math.min(1, share)), color); };
+      bar(24, 'SHIELD', c.ship.screen / Math.max(20, spec.screen), INK.cyan);
+      bar(330, 'HULL', c.ship.hull / 100, c.ship.hull < 35 ? INK.red : INK.green);
+      const lane = c.mood === 'lane' && c.from ? `${system.get(c.from).name.split(' ')[0]} to ${system.get(c.to!).name.split(' ')[0]}` : '';
+      row(230, c.kind === 'pirate' ? 'BOUNTY' : c.kind === 'patrol' ? 'DOING' : 'HOLD', c.kind === 'pirate' ? `${c.bounty.toLocaleString('en-GB')} cr`
+        : c.kind === 'patrol' ? (c.mood === 'inspect' ? 'checking your hold' : c.mood === 'attack' ? (foe ? 'hunting you' : 'hunting pirates') : 'on patrol')
+          : c.known ? (c.cargo ? `${c.cargo.tonnes} t ${commodity(c.cargo.good).name.toLowerCase()}` : 'empty') : lane || 'not scanned', c.kind === 'pirate' ? INK.amber : INK.text);
+    } else if (c.cargo) row(198, 'HOLDS', `${c.cargo.tonnes} t ${commodity(c.cargo.good).name.toLowerCase()}`, INK.cyan);
+    const { offer } = fleet, armed = fleet.lasers.length > 0, bears = foe && armed && fleet.lasers.some((w) => fleet.aim(w) === c);
+    const help = offer ? `Press B: ${offer}` : c.kind === 'wreck' || c.mood === 'adrift' ? (state.cruise ? 'Flying up to it' : 'Press J to fly to it')
+      : foe ? (bears ? 'In your sights: Space to fire' : armed ? 'Bring it into your sights' : 'Unarmed: run with Shift, or stay near a station')
+        : c.mood === 'convoy' ? 'Keep them off until it docks' : c.known ? 'R has read its hold' : 'R scans its hold';
+    const ink = offer || bears ? INK.amber : INK.line;
+    p.rect(24, 266, 592, 48, offer || bears ? '#3a2408' : INK.panel);
+    p.box(24, 266, 592, 48, ink);
+    p.text(320, 291, help, { size: 20, align: 'center', color: offer || bears ? INK.amber : INK.text, max: 570 });
+    const scan = fleet.inspected, d = fleet.demand;
+    p.text(24, 348, d ? `They wait ${Math.ceil(d.left)} s for ${d.tonnes} t` : scan ? `Police check ${Math.floor(scan.progress * 100)}%` : state.scan ? `Scanning ${Math.floor(state.scan.progress * 100)}%` : fleet.snared ? 'Snared: no boost or cruise' : 'T picks another target', { size: 21, color: d || fleet.snared ? INK.red : INK.quiet });
   }
 
   /** The asteroid that was picked out, and the work on it. */
@@ -226,6 +282,7 @@ export class CockpitHUD {
       const ground = !!state.docking.site;
       return state.docking.phase === 'launch' ? (ground ? 'Taking off' : 'Leaving the station') : ground ? 'Landing, hands off' : 'Docking, hands off';
     }
+    if (this.sim.fleet.inspected) return 'Police check under way';
     if (state.scan) return `Scanning ${Math.floor(state.scan.progress * 100)}%`;
     if (state.circling) return 'Entering orbit';
     if (state.stopping) return 'Stopping';
@@ -285,6 +342,13 @@ export class CockpitHUD {
       const at = plot(offset);
       p.circle(at.x, at.y, picked ? 5 : 2, picked ? INK.amber : '#7d8f86', at.ahead ? 0 : 1.2);
       if (picked) p.box(at.x - 9, at.y - 9, 18, 18, INK.amber, 2.5);
+    }
+    for (const c of this.sim.fleet.all) {
+      const { gap } = { gap: this.sim.fleet.gap(c) }, picked = c.id === state.contact;
+      if (gap > 120 && !picked && c.kind !== 'pirate') continue;
+      const at = plot(sub(c.ship.position, state.ship.position)), ink = c.kind === 'pirate' || this.sim.fleet.isHostile(c) ? INK.red : c.kind === 'patrol' ? '#8fb8ff' : c.kind === 'trader' ? '#d8e6e8' : INK.amber;
+      p.poly([at.x, at.y - 6, at.x + 5, at.y + 5, at.x - 5, at.y + 5], ink);
+      if (picked) p.box(at.x - 10, at.y - 10, 20, 20, ink, 2.5);
     }
     const taken: [number, number, number][] = [];
     near.forEach(({ body, offset }, i) => {
@@ -493,7 +557,9 @@ export class CockpitHUD {
     key('STOP', 'X', () => sim.stop(), state.stopping);
     const wild = !!state.landed && !state.docked;
     // There is no orbit to enter among the rocks or on the ground, so the key serves the miner there.
-    if (wild || state.rock || state.drill !== null) key('MINE', 'B', () => sim.miner.use(), state.drill !== null, state.drill === null && (wild ? !!sim.miner.nearRig || !sim.miner.refusal() : specOf(ship).cutter > 0 && (sim.miner.fix?.gap ?? 9) <= CUT_RANGE));
+    const { offer } = sim.fleet;
+    if (offer) key(sim.fleet.demand ? 'PAY OFF' : 'HELP', 'B', () => { sim.fleet.hail(); }, false, true);
+    else if (wild || state.rock || state.drill !== null) key('MINE', 'B', () => sim.miner.use(), state.drill !== null, state.drill === null && (wild ? !!sim.miner.nearRig || !sim.miner.refusal() : specOf(ship).cutter > 0 && (sim.miner.fix?.gap ?? 9) <= CUT_RANGE));
     else key('ORBIT', 'G', () => sim.toggleOrbit(), state.circling || (!!path && path.low >= ref.surfaceRadius));
     key('NAV', 'Tab', () => on.open('nav'), page === 'nav');
     key('MAP', 'M', () => on.open('map'), page === 'map');

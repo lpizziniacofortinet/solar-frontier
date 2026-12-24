@@ -21,6 +21,8 @@ export interface Settings {
   mouseSteers: boolean;
   /** Glow round bright things, and softer highlights. */
   effects: boolean;
+  /** Pirates and distress calls on the way. */
+  pirates: boolean;
   sound: boolean;
   /** 0 to 1. */
   volume: number;
@@ -31,7 +33,7 @@ export interface Settings {
 }
 
 const defaults = (): Settings =>
-  ({ sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true,
+  ({ sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true, pirates: true,
     sound: true, volume: 0.6, music: true, pad: padSettings(null) });
 
 export const serialize = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, state });

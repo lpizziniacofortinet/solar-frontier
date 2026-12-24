@@ -3,6 +3,7 @@ import type { AirState, Snapshot } from '../core/Simulation';
 import { freight } from '../sim/Missions';
 import { cargoTonnes } from '../sim/Inventory';
 import { specOf } from '../sim/Spacecraft';
+import type { FleetDesk } from '../core/FleetDesk';
 import type { RockFix } from '../core/MinerDesk';
 import type { Approach } from '../sim/Approach';
 import type { GameState } from '../core/GameState';
@@ -32,7 +33,8 @@ import { DustView } from './DustView';
 import { ShipView, glowSprite } from './ShipView';
 import { CutterView, LaneView, RigView } from './WorkView';
 import { SkyView } from './SkyView';
-import { StationView, TrafficView } from './StationView';
+import { CraftView } from './CraftView';
+import { BuoyView, StationView } from './StationView';
 
 const METRE = 0.001;
 
@@ -85,7 +87,8 @@ export class Renderer {
   private readonly asteroids = new AsteroidView();
   private readonly rocks = new RockView();
   private readonly mapPicture = new THREE.WebGLRenderTarget(1280, 800, { type: THREE.HalfFloatType, samples: 4 });
-  private readonly traffic = new TrafficView();
+  private readonly buoys = new BuoyView();
+  private readonly others = new CraftView();
   private readonly lane = new LaneView();
   private readonly cutter = new CutterView();
   private readonly rigs: RigView;
@@ -141,7 +144,7 @@ export class Renderer {
     this.stationSun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.stationSun.shadow.camera, { left: -0.42, right: 0.42, top: 0.42, bottom: -0.42, near: 0.1, far: 1.4 });
     this.stationSun.shadow.normalBias = 0.0015;
-    this.space.add(this.orbits.group, this.traffic.group, this.stationSun, this.stationSun.target, this.skyLight[0]);
+    this.space.add(this.orbits.group, this.buoys.group, this.others.group, this.stationSun, this.stationSun.target, this.skyLight[0]);
     this.map = new MapView(system, textures);
     this.map.frameIn(1280, 800, MAP_WINDOW);
     this.rigs = new RigView(system);
@@ -195,13 +198,13 @@ export class Renderer {
     this.band.resize(this.width, this.height);
   }
 
-  draw(state: GameState, air: AirState, work: { approach: Approach | null; rock: RockFix | null }, frame: Snapshot, seconds: number, dt: number, view: ViewOptions): void {
+  draw(state: GameState, air: AirState, work: { approach: Approach | null; rock: RockFix | null; fleet: FleetDesk }, frame: Snapshot, seconds: number, dt: number, view: ViewOptions): void {
     const { rig } = this;
     this.watchFrameTime(dt);
     const attitude = new THREE.Quaternion(frame.attitude.x, frame.attitude.y, frame.attitude.z, frame.attitude.w);
     const world = this.system.get(state.ship.refId);
     rig.head.low = isSolid(world.id) && length(state.ship.position) - world.radius < 12 && !state.autopilot;
-    rig.update(attitude, dt, air.shake + 0.5 * Math.min(1, air.glow / 160), seconds);
+    rig.update(attitude, dt, air.shake + 0.5 * Math.min(1, air.glow / 160) + 1.5 * this.others.jolt, seconds);
 
     const p = rig.camera.position;
     this.keepAboveGround(state, frame);
@@ -220,7 +223,7 @@ export class Renderer {
     LENS.value = pixels * this.gl.getPixelRatio();
     TIME.value = seconds % 10_000;
     const near = this.stations.reduce((a, b) => (b.distance < a.distance ? b : a));
-    this.traffic.update(near.distance < 40 && near instanceof StationView ? near : null, seconds);
+    this.buoys.update(near.distance < 40 && near instanceof StationView ? near : null, seconds);
     this.ground.update(frame.eph, eye);
     this.asteroids.update(eye, this.gl.getPixelRatio(), state.time, state.ship.refId === 'sun' && !state.autopilot ? length(state.ship.velocity) : Infinity, frame.eph.position.ceres);
     this.lane.update(work.approach, frame.eph.position[state.ship.refId], eye, seconds);
@@ -233,6 +236,7 @@ export class Renderer {
     this.rocks.update(low, frame.eph, low && this.system.orientation(low, frame.eph), eye, normalize(scale(eye, -1)), sunSeen);
     this.throughAir(state, frame, eye);
     this.lit = { ...this.air, seen: sunSeen };
+    this.others.update(work.fleet, state.ship, frame, eye, pixels, sunSeen, seconds, dt);
     this.asteroids.group.visible = this.air.daylight < 0.4;
     this.sky.update(eye, sunSeen, this.gl.getPixelRatio(), this.air.daylight, this.air.sunlight);
 
@@ -272,7 +276,7 @@ export class Renderer {
       this.gl.render(this.map.scene, this.map.camera);
       this.gl.setRenderTarget(null);
     }
-    this.sights.update(state, work.rock, frame, (d) => this.project(d), camera.fov,
+    this.sights.update(state, work.rock, work.fleet, frame, (d) => this.project(d), camera.fov,
       { labels: view.labels, external, stick: view.stick, bottom: external ? this.band.top - 8 : this.height });
     this.band.update(external && view.band, view.aiming, view.over);
 

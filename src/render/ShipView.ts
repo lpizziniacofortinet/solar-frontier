@@ -39,7 +39,8 @@ export class ShipView {
   /** What the hull reflects. */
   readonly around = new Surroundings();
 
-  constructor(readonly id: string) {
+  /** With a `livery` it is somebody else's: painted that way, and without the lamp that lights the pilot's own hull. */
+  constructor(readonly id: string, livery: { paint: number; trim: number } | null = null) {
     const plan = this.plan = BLUEPRINTS[id] ?? wayfarer;
     const { map, bump } = plating();
     const own = <M extends THREE.Material>(m: M): M => { this.materials.push(m); return m; };
@@ -51,12 +52,12 @@ export class ShipView {
     this.radiators = own(new THREE.MeshStandardMaterial({ color: 0x3a434a, roughness: 0.5, metalness: 0.3, emissive: 0xc8481c, emissiveIntensity: 0, side: THREE.DoubleSide }));
     const add = (geometry: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = this.group) => {
       const mesh = new THREE.Mesh(wrapPanels(geometry), m);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = mesh.receiveShadow = !livery;
       parent.add(mesh);
       return mesh;
     };
     const yard: Yard = {
-      paint: material(plan.paint, 0.55, 0.05), dark, trim: material(plan.trim, 0.6, 0.05), steel, black: material(0x20262a, 0.8, 0.2, false),
+      paint: material(livery?.paint ?? plan.paint, 0.55, 0.05), dark, trim: material(livery?.trim ?? plan.trim, 0.6, 0.05), steel, black: material(0x20262a, 0.8, 0.2, false),
       glass: own(weathered(new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.12, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true }), this.around, { grime: 0.05, mirror: 0.16 })),
       radiator: this.radiators,
       add: (g, m) => add(g, m),
@@ -154,7 +155,7 @@ export class ShipView {
     }
     this.group.add(this.gear);
     this.engineLight.position.set(0, 1.5, plan.engines[0][2] + 3);
-    this.group.add(this.engineLight);
+    if (!livery) this.group.add(this.engineLight);
 
     // Attitude jets: which ones fire follows from the way the ship is turning.
     const jet = (x: number, y: number, z: number, fires: (w: THREE.Vector3) => number) => {

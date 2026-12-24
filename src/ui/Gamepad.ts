@@ -43,6 +43,9 @@ const read = (): (PadLike | null)[] => {
 export class Gamepad {
   readonly motion: Record<Motion, number> = { thrust: 0, pitch: 0, yaw: 0, roll: 0, lookX: 0, lookY: 0 };
   boost = false;
+  /** With enemies about, the button that docks fires the lasers instead. */
+  armed = false;
+  fire = false;
   onPress: (press: Press) => void = () => {};
   /** The controller in use came, went or changed. */
   onChange: () => void = () => {};
@@ -83,7 +86,7 @@ export class Gamepad {
       this.onChange();
     }
     const { motion } = this;
-    if (!pad) { for (const m of Object.keys(motion) as Motion[]) motion[m] = 0; this.boost = false; return; }
+    if (!pad) { for (const m of Object.keys(motion) as Motion[]) motion[m] = 0; this.boost = this.fire = false; return; }
     pad.axes.forEach((v, i) => {
       if (!this.rest.has(i)) { this.rest.set(i, v); if (Math.abs(v) < 0.25) this.live.add(i); }
       if (Math.abs(v - this.rest.get(i)!) > 0.2) this.live.add(i);
@@ -102,8 +105,9 @@ export class Gamepad {
     }
     const map = this.map;
     for (const m of Object.keys(motion) as Motion[]) motion[m] = this.value(pad, map.motions[m]);
-    const { boost } = map.presses;
+    const { boost, dock } = map.presses;
     this.boost = boost !== null && this.held.has(boost);
+    this.fire = this.armed && dock !== null && this.held.has(dock);
     for (const i of fresh) for (const [press] of PRESSES) if (map.presses[press] === i && press !== 'boost') this.onPress(press);
   }
 

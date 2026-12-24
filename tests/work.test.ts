@@ -238,7 +238,7 @@ describe('the pilot\'s record', () => {
     for (const l of Object.keys(LADDERS) as Ladder[]) {
       const { rungs } = LADDERS[l];
       for (let i = 1; i < rungs.length; i++) expect(rungs[i][0]).toBeGreaterThan(rungs[i - 1][0]);
-      expect(standingOf(l, 0).title).toBe('Newcomer');
+      expect(standingOf(l, 0).title).toBe(l === 'combat' ? 'Peaceful' : 'Newcomer');
       expect(standingOf(l, 1e9)).toMatchObject({ title: 'Elite', next: null, progress: 1 });
     }
   });

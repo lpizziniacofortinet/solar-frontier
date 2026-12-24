@@ -6,8 +6,9 @@ import { travelTime } from './Navigation';
 import { hash, pick } from './random';
 import type { Ephemeris, SolarSystem } from './SolarSystem';
 import { WAYFARER } from './Spacecraft';
+import { nameFor } from './Traffic';
 
-export type MissionKind = 'delivery' | 'emergency' | 'passengers' | 'collection' | 'survey' | 'race';
+export type MissionKind = 'delivery' | 'emergency' | 'passengers' | 'collection' | 'survey' | 'race' | 'bounty' | 'escort' | 'rescue';
 
 /** A job as offered. Like prices, offers follow from the station and the date alone. */
 export interface Mission {
@@ -29,6 +30,8 @@ export interface Mission {
   honour: number;
   /** Reputation needed to be given the job. */
   standing: number;
+  /** The ship that the job is about, and how hard those round it are, 0 to 2. */
+  quarry?: { name: string; ship: string; tough: number };
 }
 
 export interface ActiveMission extends Mission {
@@ -76,6 +79,9 @@ const SLOTS: { kinds: MissionKind[]; standing: number }[] = [
   { kinds: ['race'], standing: 0 },
   { kinds: ['delivery', 'passengers', 'emergency'], standing: 12 },
   { kinds: ['delivery', 'survey', 'race'], standing: 30 },
+  { kinds: ['rescue'], standing: 0 },
+  { kinds: ['bounty'], standing: 0 },
+  { kinds: ['escort', 'bounty'], standing: 12 },
 ];
 
 /** Autopilot time between two places for an unimproved ship, with docking. */
@@ -106,7 +112,7 @@ function makeOffer(system: SolarSystem, eph: Ephemeris, id: string, from: string
   };
   const needs = (s: string, good: string) => station(s)!.needs[good];
   const best = (score: (good: string) => number, choices: number) =>
-    pick(COMMODITIES.map((c) => c.id).sort((a, b) => score(b) - score(a)).slice(0, choices), `${id}.good`);
+    pick(COMMODITIES.filter((c) => !c.legalAt).map((c) => c.id).sort((a, b) => score(b) - score(a)).slice(0, choices), `${id}.good`);
   const hours = tripTime(eph, from, m.to) / HOUR;
 
   switch (kind) {
@@ -162,6 +168,31 @@ function makeOffer(system: SolarSystem, eph: Ephemeris, id: string, from: string
       m.allowance = (total * 1.2 + 0.5) * HOUR;
       break;
     }
+  }
+  if (kind === 'rescue' || kind === 'bounty') {
+    // Somewhere with an orbit to be found in, and not too far off to be worth the trip.
+    const worlds = system.bodies.filter((b) => (b.kind === 'planet' || b.kind === 'moon') && b.radius > 20).map((b) => b.id).sort((a, b) => tripTime(eph, from, a) - tripTime(eph, from, b));
+    const where = pick(worlds.slice(0, big ? 12 : 7), `${id}.world`), out = tripTime(eph, from, where) / HOUR;
+    m.to = from;
+    m.stops = [where];
+    m.allowance = (out * 5 + 24) * HOUR;
+    m.honour += 1;
+    if (kind === 'rescue') {
+      m.passengers = between(2, 4, `${id}.p`);
+      m.quarry = { name: nameFor('trader', id), ship: pick(['wayfarer', 'packhorse', 'pathfinder'], `${id}.ship`), tough: hash(`${id}.lurks`) < 0.35 ? 1 : 0 };
+      m.reward = 700 + 420 * out + 500 * m.quarry.tough;
+    } else {
+      const tough = big ? 1 + Math.round(hash(`${id}.tough`)) : 0;
+      m.quarry = { name: nameFor('pirate', id), ship: ['swallow', 'wayfarer', 'sentinel'][tough], tough };
+      m.reward = 900 + 1300 * tough + 330 * out;
+    }
+  }
+  if (kind === 'escort') {
+    const orbital = others.filter((s) => station(s)!.body.kind === 'station');
+    m.to = pick(orbital, `${id}.port`);
+    m.quarry = { name: nameFor('trader', id), ship: pick(['packhorse', 'atlas'], `${id}.ship`), tough: Math.round(hash(`${id}.tough`)) };
+    m.reward = 1500 + 900 * m.quarry.tough + 330 * (tripTime(eph, from, m.to) / HOUR);
+    m.allowance = ((tripTime(eph, from, m.to) / HOUR) * 3 + 24) * HOUR;
   }
   m.reward = round(m.reward);
   m.allowance = Math.ceil(m.allowance / HOUR) * HOUR;

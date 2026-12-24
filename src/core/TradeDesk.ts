@@ -1,4 +1,5 @@
 import { commodity } from '../data/commodities';
+import { usedPrice, weapon } from '../data/weapons';
 import { type UpgradeKind, partPrice, upgrade } from '../data/upgrades';
 import { listing, quote, recordTrade, REPAIR_COST } from '../sim/Economy';
 import { cargoTonnes, held, load, unload } from '../sim/Inventory';
@@ -103,6 +104,29 @@ export class TradeDesk extends Desk {
     this.say(`${upgrade(kind).name} fitted: ${upgrade(kind).effect(specOf(ship))}`, 'good');
   }
 
+  /** Put a weapon on a mount, or take one off with null. What was there is handed in. */
+  mount(slot: number, id: string | null): void {
+    const { state } = this, { ship } = state, spec = specOf(ship), old = weapon(ship.weapons[slot]), next = weapon(id);
+    if (!state.docked || slot < 0 || slot >= spec.hardpoints || (old?.id ?? null) === (next?.id ?? null)) return;
+    const cost = (next?.price ?? 0) - (old ? usedPrice(old) : 0);
+    if (cost > state.credits) return this.say(`You need ${(cost - state.credits).toLocaleString('en-GB')} cr more`, 'warn');
+    state.credits -= cost;
+    ship.weapons = Array.from({ length: spec.hardpoints }, (_, i) => (i === slot ? next?.id ?? null : ship.weapons[i] ?? null));
+    ship.missiles = Math.min(this.rackSize, ship.missiles + (next?.rack ?? 0));
+    this.say(next ? `${next.name} fitted. Space fires lasers, Enter launches missiles.` : `${old!.name} handed in for ${usedPrice(old!).toLocaleString('en-GB')} cr`, 'good');
+  }
+
+  get rackSize(): number { return this.sim.fleet.guns.reduce((sum, w) => sum + (w.rack ?? 0), 0); }
+  /** Price of filling the missile racks. */
+  get rackCost(): number { return (this.rackSize - this.state.ship.missiles) * (weapon('missiles')!.refill ?? 0); }
+  rearm(): void {
+    const { state } = this, one = weapon('missiles')!.refill!, n = Math.min(this.rackSize - state.ship.missiles, Math.floor(state.credits / one));
+    if (!state.docked || n < 1) return;
+    state.credits -= n * one;
+    state.ship.missiles += n;
+    this.say(`${n} missile${n === 1 ? '' : 's'} loaded for ${(n * one).toLocaleString('en-GB')} cr`, 'good');
+  }
+
   /** Credits still to pay for a ship here, after trading in the present one. */
   shipCost(id: string): number { return SPACECRAFT[id].price - tradeIn(this.state.ship); }
 
@@ -124,7 +148,7 @@ export class TradeDesk extends Desk {
     const { state } = this;
     if (!SPACECRAFT[id] || this.shipRefusal(id)) return;
     state.credits -= this.shipCost(id);
-    Object.assign(state.ship, { specId: id, upgrades: {}, fuel: 100, hull: 100, heat: 0 });
+    Object.assign(state.ship, { specId: id, upgrades: {}, weapons: [], missiles: 0, screen: SPACECRAFT[id].screen, charge: SPACECRAFT[id].power, gunHeat: 0, fuel: 100, hull: 100, heat: 0 });
     this.say(`The ${SPACECRAFT[id].name} is yours. Fly it well.`, 'good');
   }
 }

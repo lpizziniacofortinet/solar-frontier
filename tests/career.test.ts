@@ -59,11 +59,11 @@ describe('job boards', () => {
       const time = START_TIME + d * DAY;
       const offers = offersAt(system, s, time);
       expect(offersAt(system, s, time)).toEqual(offers);
-      expect(new Set(offers.map((o) => o.kind)).size).toBe(6);
+      expect(new Set(offers.map((o) => o.kind)).size).toBeGreaterThanOrEqual(8);
       for (const m of offers) {
         expect(m.reward).toBeGreaterThan(200);
         expect(m.reward).toBeLessThan(25_000);
-        expect(m.to === s).toBe(m.kind === 'survey' || m.kind === 'collection');
+        expect(m.to === s).toBe(['survey', 'collection', 'rescue', 'bounty'].includes(m.kind));
         if (!m.standing) expect(berth(m)).toBeLessThanOrEqual(20);
         for (const id of m.stops) expect(system.has(id)).toBe(true);
         expect(new Set(m.stops).size).toBe(m.stops.length);

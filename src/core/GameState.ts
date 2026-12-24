@@ -2,6 +2,7 @@ import { type ShipState, createShip } from '../sim/Spacecraft';
 import type { MarketImpacts } from '../sim/Economy';
 import { type Career, createCareer } from '../sim/Career';
 import type { Rig } from '../sim/Rigs';
+import type { Craft } from '../sim/Traffic';
 import type { Cargo } from '../sim/Inventory';
 import { type MissionState, createMissions } from '../sim/Missions';
 import type { Quat, Vec3 } from '../sim/math';
@@ -45,10 +46,12 @@ export interface ControlInput {
   slide: number;
   lift: number;
   boost: boolean;
+  /** Lasers, while held. */
+  fire: boolean;
 }
 
 export const neutralControls = (): ControlInput =>
-  ({ thrust: 0, pitch: 0, yaw: 0, roll: 0, slide: 0, lift: 0, boost: false });
+  ({ thrust: 0, pitch: 0, yaw: 0, roll: 0, slide: 0, lift: 0, boost: false, fire: false });
 
 export interface GameEvent { text: string; level: 'info' | 'good' | 'warn' }
 
@@ -101,6 +104,16 @@ export interface GameState {
   rigs: Rig[];
   /** Folded in the hold. */
   rigsAboard: number;
+  /** Ships near the pilot that have left the timetable. */
+  craft: Craft[];
+  /** The ship picked out. */
+  contact: string | null;
+  /** Timetable ships that were destroyed, and when. */
+  gone: Record<string, number>;
+  /** Unpaid fines with the date of the oldest, and the price on the pilot's head. */
+  law: { fine: number; since: number; wanted: number };
+  /** The last trip on which chance decided whether anyone was waiting. */
+  met: string;
 }
 
 export const createState = (time: number): GameState => ({
@@ -135,4 +148,9 @@ export const createState = (time: number): GameState => ({
   drill: null,
   rigs: [],
   rigsAboard: 0,
+  craft: [],
+  contact: null,
+  gone: {},
+  law: { fine: 0, since: 0, wanted: 0 },
+  met: '',
 });

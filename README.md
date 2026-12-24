@@ -6,7 +6,8 @@ cockpit, and everything the ship tells you is on its screens.
 
 All three planned phases are in: flying, navigation and a moving Solar System; five orbital stations and eight
 ports on the ground, docking and trading; and missions, ship upgrades, scanning and real orbits. The versions after that follow
-[docs/ROADMAP.md](docs/ROADMAP.md): sound and controllers, other ships and air, then flying in by hand, mining and pilot ranks.
+[docs/ROADMAP.md](docs/ROADMAP.md): sound and controllers, other ships and air, flying in by hand, mining and pilot ranks, then
+other ships, weapons and the law.
 
 ## Run it
 
@@ -84,6 +85,9 @@ The **Missions** page (**I**) shows a station's job board while you are docked, 
 | Goods wanted | Buy what the station lacks anywhere, bring it back and press *Hand over* |
 | Survey | Scan a planet or moon and return with the results |
 | Time trial | Pass several worlds in order. A fly-by is enough |
+| Rescue | Fly to the world where a ship is stranded, find it, come alongside and bring its people back |
+| Escort | Leave together with a freighter and keep raiders off it until it docks |
+| Bounty | Find a named pirate at the world given, and destroy the ship |
 
 You can hold five jobs, each with a *Set course* button. Finished jobs raise your
 reputation, which raises the pay and opens better jobs. Missed deadlines and jobs given up lower it.
@@ -92,7 +96,7 @@ To **scan**, arrive at a planet, moon or the Sun and press **R**, keeping the no
 world's data sells once, at any station, from the **Inventory** page (**Y**), where its findings stay.
 
 While docked, the **Ship** page (**U**) sells fuel, repairs and two levels each of cargo hold, engines, fuel tank, scanner, impact shield, navigation
-computer, fuel scoop and mining laser. The first computer docks the ship by itself on arrival.
+computer, fuel scoop, mining laser, energy shield and power plant. The first computer docks the ship by itself on arrival.
 
 ## Flying in by hand
 
@@ -127,7 +131,7 @@ The right arrow on the **Ship** page turns to the **shipyard**. It compares ever
 | KS-1 Swallow | Courier | 34,000 cr | 0.36 km/s² | 8 t | Fast and nimble, thin hull |
 | HX-7 Pathfinder | Exploring | 72,000 cr | 0.24 km/s² | 16 t | Longest range, best scanner, stands heat |
 | BR-9 Packhorse | Medium freight | 88,000 cr | 0.16 km/s² | 80 t | Turns slowly |
-| PV-3 Sentinel | Patrol | 145,000 cr | 0.32 km/s² | 12 t | Armoured, with four weapon mounts for later |
+| PV-3 Sentinel | Patrol | 145,000 cr | 0.32 km/s² | 12 t | Armoured and shielded, with four weapon mounts |
 | BR-20 Atlas | Heavy freight | 210,000 cr | 0.12 km/s² | 160 t | Turns very slowly |
 
 ## Air, heat and free fuel
@@ -144,6 +148,26 @@ With a **fuel scoop** you can fill the tank for nothing at Jupiter, Saturn, Uran
 
 Press **G** near a planet or larger moon to go into **orbit**. The ship then coasts under gravity alone, and
 the centre display shows its lowest and highest altitude. Thrust changes the orbit. **G** again leaves it.
+
+## Other traffic, pirates and the law
+
+Traders and police fly between the stations and ports on their own business. **T** targets the ship ahead, the right screen shows
+what it is, **J** flies up to it and **R** reads its hold.
+
+**You can play without fighting.** *Pirates and distress calls between stations*, on the help page, turns ambushes off. With it on, nobody bothers you before
+your fifth landing or docking, and never when your hold is empty. Valuable cargo and the far stations draw them more. When they stop you:
+
+- **Pay.** They ask for part of your cargo and wait 30 seconds. **B** drops it, and they leave.
+- **Run.** Their snare takes your autopilot, cruise and boost away for nine seconds at a time. Get 90 km away and they give up, or
+  hold out near a station, where the police help.
+- **Fight.** The starting ship has no weapon. The **Ship** page has a *Weapons* view: lasers fire with **Space** along the nose, or follow
+  a target by themselves if gimballed; missiles go with **Enter**. Lasers use charge and heat up. An energy shield refills by itself, the hull does not.
+
+Now and then a **distress call** comes in instead. Some ships need fuel (**B** when alongside), some have pirates on them, and all of them pay.
+
+**Personal arms and stimulants** are banned at most stations, and fetch about half as much again there. The police may check your hold on the way
+in: they take what is banned and fine you. Fines unpaid for five days, or an attack on an honest ship, make you **wanted**, and police then
+attack on sight. The **Pilot** page has your record, the combat rank and the button that pays.
 
 ## Landing and low flight
 
@@ -200,14 +224,19 @@ right arrows set the tonnes, **B** buys and **N** sells.
 
 | Travelling | |
 | --- | --- |
-| T | Target the body nearest the nose. In the belt: pick a rock |
+| T | Target the ship, rock or world nearest the nose. Attackers come first |
 | P | Autopilot on / off |
 | F | Ask for clearance at a station within 10 km or a port. Again: let the computer fly in. Over open ground: land. Docked or landed: leave |
-| B | Mining laser on / off. On the ground: set up a rig, or load from it |
-| R | Scan the planet or moon you are at |
+| B | Mining laser on / off. On the ground: set up a rig, or load from it. Near a ship that wants something: help it, or pay |
+| R | Scan the planet or moon you are at, a rock, or a ship's hold |
 | G | Enter or leave orbit |
-| J | Cruise: fly towards the nose as fast as is safe |
+| J | Cruise: fly towards the nose as fast as is safe, or up to a targeted ship |
 | . / , | Time faster / slower (`]` and `[` also work) |
+
+| Fighting | |
+| --- | --- |
+| Space | Fire the lasers |
+| Enter | Launch a missile at the target |
 
 | Views | |
 | --- | --- |
@@ -219,7 +248,7 @@ right arrows set the tonnes, **B** buys and **N** sells.
 
 **Controllers and joysticks** work as soon as you press a button on them. On a usual controller the left stick steers, the triggers
 thrust and reverse, the shoulder buttons roll and the right stick looks round. A docks and chooses, B stops and closes, X is the autopilot,
-Y targets what is ahead, and the cross changes the time and moves through lists. Every axis and button can be changed on the help page.
+Y targets what is ahead, and with attackers near A fires and X sends a missile. The cross changes the time and moves through lists. Every axis and button can be changed on the help page.
 The online page may not be allowed to read controllers; the file on your computer is.
 
 **Sound** is made by the game as it plays, with no recordings. Volume, music and mute are on the help page.
@@ -235,16 +264,16 @@ The help page also has three places to put a flight aside, and can write one to 
 
 ```
 src/
-  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, GameState, SaveSystem
+  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, GameState, SaveSystem
   sim/     OrbitalMechanics, SolarSystem, CelestialBody, Spacecraft, FlightPhysics,
            Navigation, Atmosphere, TimeControl, Stations, Economy, Inventory, Missions,
-           Approach, Asteroids, Rigs, Career. No Three.js and no DOM in here.
-  data/    Planets and moons, stations, goods, ships, upgrades, survey findings, bright stars, coastlines
+           Approach, Asteroids, Rigs, Career, Traffic, Pilots. No Three.js and no DOM in here.
+  data/    Planets and moons, stations, goods, ships, weapons, upgrades, survey findings, bright stars, coastlines
   cockpit/ Cabin geometry and materials, head camera, displays, and what they show
   render/  Renderer, planet textures and shaders, sky, ships, cameras, asteroids, sighting marks, 3D map
   audio/   Every sound, made with Web Audio, and what calls for each
   ui/      Title and help page, keyboard, mouse and controller, number formats
-tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, docking by hand, mining, ranks, orbits, saves, cockpit sight lines, clear berths and pads
+tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, docking by hand, mining, ranks, traffic, fights, the law, orbits, saves, cockpit sight lines, clear berths and pads
 docs/      Architecture and simulation reference
 ```
 

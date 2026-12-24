@@ -1,6 +1,7 @@
 import type { Simulation } from '../../core/Simulation';
 import { SHIPS } from '../../data/ships';
 import { STATIONS } from '../../data/stations';
+import { WEAPONS, usedPrice, weapon } from '../../data/weapons';
 import { UPGRADES, type UpgradeKind, partPrice, upgrade } from '../../data/upgrades';
 import { SPACECRAFT, type SpacecraftSpec, specOf, tradeIn } from '../../sim/Spacecraft';
 import { AREA, INK } from '../config';
@@ -11,6 +12,10 @@ import { arrows, credits, fact, heading, number, row, stepIn } from './widgets';
 
 const KINDS = UPGRADES.map((u) => u.kind);
 const FLEET = SHIPS.map((s) => s.id);
+
+type View = 'parts' | 'guns' | 'ships';
+const VIEWS: [View, string][] = [['parts', 'Parts'], ['guns', 'Weapons'], ['ships', 'Shipyard']];
+const GUNS = WEAPONS.map((w) => w.id);
 
 /** What a buyer compares. More is better, except for the scan time. */
 const FIGURES: [string, (s: SpacecraftSpec) => number, (s: SpacecraftSpec) => string, boolean?][] = [
@@ -27,24 +32,30 @@ const FIGURES: [string, (s: SpacecraftSpec) => number, (s: SpacecraftSpec) => st
 /** The state of the ship, services while docked, and the parts that a shipyard can fit. */
 export class SystemsPage implements Page {
   private selected: UpgradeKind = 'computer';
-  private view: 'parts' | 'ships' = 'parts';
+  private view: View = 'parts';
+  private slot = 0;
+  private gun = 'pulse';
   private ship = 'swallow';
   /** A ship is only bought on the second press. */
   private sure = '';
   constructor(private readonly sim: Simulation) {}
 
   key(code: string): boolean {
-    const by = arrows(code), parts = this.view === 'parts';
-    if (code === 'ArrowLeft' || code === 'ArrowRight') { this.turnTo(parts ? 'ships' : 'parts'); return true; }
-    if (by) {
-      if (parts) this.selected = stepIn(KINDS, this.selected, by); else this.choose(stepIn(FLEET, this.ship, by));
+    const by = arrows(code), parts = this.view === 'parts', guns = this.view === 'guns';
+    if (code === 'ArrowLeft' || code === 'ArrowRight') {
+      const next = VIEWS[VIEWS.findIndex(([v]) => v === this.view) + (code === 'ArrowRight' ? 1 : -1)];
+      if (next) this.turnTo(next[0]);
       return true;
     }
-    if (code === 'Enter' && this.sim.state.docked) { if (parts) this.sim.trade.buyUpgrade(this.selected); else this.buy(); return true; }
+    if (by) {
+      if (parts) this.selected = stepIn(KINDS, this.selected, by); else if (guns) this.gun = stepIn(GUNS, this.gun, by); else this.choose(stepIn(FLEET, this.ship, by));
+      return true;
+    }
+    if (code === 'Enter' && this.sim.state.docked) { if (parts) this.sim.trade.buyUpgrade(this.selected); else if (guns) this.sim.trade.mount(this.slot, this.gun); else this.buy(); return true; }
     return false;
   }
 
-  private turnTo(view: 'parts' | 'ships'): void { this.view = view; this.sure = ''; }
+  private turnTo(view: View): void { this.view = view; this.sure = ''; }
   private choose(id: string): void { this.ship = id; this.sure = ''; }
   private buy(): void {
     if (this.sim.trade.shipRefusal(this.ship)) return;
@@ -86,15 +97,15 @@ export class SystemsPage implements Page {
     } else p.wrap(x, at + 20, w, 'Dock at any station or port for fuel, repairs and new parts.', { size: 15, color: INK.quiet });
 
     const x2 = 552, w2 = 704;
-    for (const [i, view, label] of [[0, 'parts', 'Parts'], [1, 'ships', 'Shipyard']] as const) {
-      p.button(`view-${view}`, x2 + w2 - 292 + i * 148, y, 144, 32, label, { run: () => this.turnTo(view), tone: this.view === view ? 'on' : 'plain', hint: this.view === view ? '' : i ? '→' : '←', size: 15 });
-    }
-    if (this.view === 'parts') this.parts(p, x2, w2); else this.ships(p, x2, w2);
+    const shown = VIEWS.findIndex(([v]) => v === this.view);
+    VIEWS.forEach(([view, label], i) => p.button(`view-${view}`, x2 + w2 - 440 + i * 148, y, 144, 32, label,
+      { run: () => this.turnTo(view), tone: i === shown ? 'on' : 'plain', hint: i === shown + 1 ? '→' : i === shown - 1 ? '←' : '', size: 15 }));
+    if (this.view === 'parts') this.parts(p, x2, w2); else if (this.view === 'guns') this.weapons(p, x2, w2); else this.ships(p, x2, w2);
   }
 
   private parts(p: Painter, x2: number, w2: number): void {
     const { sim } = this, { state } = sim, { ship } = state, { y } = AREA, built = SPACECRAFT[ship.specId];
-    const columns = [{ x: 16 }, { x: 440, right: true }, { x: 688, right: true }], h = 38;
+    const columns = [{ x: 16 }, { x: 440, right: true }, { x: 688, right: true }], h = 33;
     p.text(x2, y + 14, 'Fitted parts', { size: 22, color: INK.cyan });
     heading(p, x2, y + 48, columns, ['Part', 'Fitted now', 'Next level']);
     UPGRADES.forEach((u, i) => {
@@ -106,16 +117,44 @@ export class SystemsPage implements Page {
     const top = y + 62 + UPGRADES.length * h + 16, l = x2 + 20;
     p.rect(x2, top, w2, AREA.y + AREA.h - top, INK.panel);
     p.box(x2, top, w2, AREA.y + AREA.h - top);
-    p.text(l, top + 28, u.name, { size: 21, color: INK.cyan });
-    p.text(l, top + 58, u.note, { size: 16, max: w2 - 40 });
+    p.text(l, top + 25, u.name, { size: 21, color: INK.cyan });
+    p.text(l, top + 52, u.note, { size: 16, max: w2 - 40 });
     [`Standard: ${u.effect(built)}`, ...u.levels.map((n, i) => `Mark ${i + 2}: ${u.effect({ ...built, ...n.change(built) })}`)].forEach((t, i) => {
-      if (i === level) p.circle(l + 5, top + 94 + i * 30, 5, INK.green, 0);
-      p.text(l + 20, top + 94 + i * 30, t, { size: 16, color: i === level ? INK.green : INK.quiet, max: w2 - 60 });
+      if (i === level) p.circle(l + 5, top + 82 + i * 25, 5, INK.green, 0);
+      p.text(l + 20, top + 82 + i * 25, t, { size: 16, color: i === level ? INK.green : INK.quiet, max: w2 - 60 });
     });
     const short = next && price > state.credits;
     p.button('fit', l, AREA.y + AREA.h - 66, w2 - 40, 48, !next ? 'Nothing better is made' : !state.docked ? `Mark ${level + 2} costs ${credits(price)}. Dock to have it fitted.`
       : short ? `${credits(price)}: you need ${credits(price - state.credits)} more` : `Fit Mark ${level + 2} for ${credits(price)}`,
       { run: () => sim.trade.buyUpgrade(this.selected), tone: 'primary', disabled: !next || !state.docked || !!short, hint: next && state.docked && !short ? 'Enter' : '' });
+  }
+
+  /** What is on each mount, and what a yard would put there. */
+  private weapons(p: Painter, x2: number, w2: number): void {
+    const { sim } = this, { state } = sim, { ship } = state, { y } = AREA, spec = specOf(ship);
+    p.text(x2, y + 14, 'Weapon mounts', { size: 22, color: INK.cyan });
+    this.slot = Math.min(this.slot, spec.hardpoints - 1);
+    const wide = (w2 - 12 * 3) / 4;
+    for (let i = 0; i < spec.hardpoints; i++) {
+      const w = weapon(ship.weapons[i]);
+      p.button(`mount-${i}`, x2 + i * (wide + 12), y + 52, wide, 48, w ? w.short : 'Empty', { run: () => { this.slot = i; }, tone: i === this.slot ? 'on' : 'plain', hint: String(i + 1), size: 16 });
+    }
+    const columns = [{ x: 16 }, { x: 400, right: true }, { x: 540, right: true }, { x: 688, right: true }], h = 38, list = y + 142;
+    heading(p, x2, list - 14, columns, ['Weapon', 'Harm', 'Range', 'Price']);
+    WEAPONS.forEach((w, i) => row(p, `gun-${w.id}`, x2, list + i * h, w2, h, w.id === this.gun, () => { this.gun = w.id; }, columns, [
+      { text: w.name, size: 17 }, w.kind === 'pulse' ? `${Math.round(w.damage / w.every)} a second` : w.kind === 'beam' ? `${w.damage} a second` : `${w.damage} each`, `${w.range} km`, { text: credits(w.price), color: w.price <= state.credits ? INK.green : INK.text }]));
+    const w = weapon(this.gun)!, old = weapon(ship.weapons[this.slot]), same = old?.id === w.id, cost = w.price - (old ? usedPrice(old) : 0);
+    const top = list + WEAPONS.length * h + 16, l = x2 + 20, bottom = AREA.y + AREA.h, inner = w2 - 40;
+    p.rect(x2, top, w2, bottom - top, INK.panel);
+    p.box(x2, top, w2, bottom - top);
+    p.text(l, top + 28, w.name, { size: 21, color: INK.cyan });
+    p.wrap(l, top + 58, inner, w.note, { size: 16, lines: 2 });
+    p.text(l, top + 116, w.kind === 'missiles' ? 'Enter launches one at the target.' : `Space fires it. Uses ${Math.round(w.kind === 'beam' ? w.charge : w.charge / w.every)} of the ${spec.powerRate} units of charge made each second.`, { size: 15, color: INK.quiet, max: inner });
+    const two = (inner - 12) / 2, short = cost > state.credits, racks = sim.trade.rackCost;
+    p.button('take-off', l, bottom - 118, two, 44, old ? `Hand in the ${old.short} for ${credits(usedPrice(old))}` : 'Mount is empty', { run: () => sim.trade.mount(this.slot, null), disabled: !old || !state.docked, size: 15 });
+    p.button('rearm', l + two + 12, bottom - 118, two, 44, sim.trade.rackSize ? (racks ? `Refill missiles for ${credits(racks)}` : 'Missiles full') : 'No missile rack', { run: () => sim.trade.rearm(), disabled: !racks || !state.docked, size: 15 });
+    p.button('mount-it', l, bottom - 66, inner, 48, !state.docked ? 'Dock to have it fitted' : same ? 'Already on this mount' : short ? `You need ${credits(cost - state.credits)} more` : cost < 0 ? `Fit it to mount ${this.slot + 1} and get ${credits(-cost)} back` : `Fit it to mount ${this.slot + 1} for ${credits(cost)}`,
+      { run: () => sim.trade.mount(this.slot, this.gun), tone: 'primary', disabled: !state.docked || same || short, hint: state.docked && !same && !short ? 'Enter' : '' });
   }
 
   private ships(p: Painter, x2: number, w2: number): void {

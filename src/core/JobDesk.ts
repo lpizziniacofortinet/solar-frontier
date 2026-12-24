@@ -63,7 +63,7 @@ export class JobDesk extends Desk {
   /** Jobs that end by docking at their destination. */
   settle(stationId: string): void {
     for (const m of [...this.state.missions.active]) {
-      if (m.to === stationId && m.kind !== 'race' && m.kind !== 'collection' && m.progress >= m.stops.length) this.end(m, true);
+      if (m.to === stationId && m.kind !== 'race' && m.kind !== 'collection' && m.kind !== 'escort' && m.progress >= m.stops.length) this.end(m, true);
     }
   }
 

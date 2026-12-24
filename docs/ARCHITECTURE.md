@@ -20,7 +20,7 @@ The brief's module names, and where each one lives:
 | Renderer | `render/Renderer.ts`, with `BodyView`, `PlanetBaker`, `SkyView`, `OrbitLines`, `ShipView`, `CameraRig`, `MapView`; `grain`, `plating` and `RockView` for surfaces |
 | SolarSystem, CelestialBody, OrbitalMechanics | `sim/` |
 | Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts`, air and heat in `sim/Atmosphere.ts` |
-| TradeDesk, JobDesk, SurveyDesk, MinerDesk | `core/`, each a part of `Simulation` |
+| TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk | `core/`, each a part of `Simulation` |
 | Ships | figures in `data/ships.ts`, looks in `render/ships/`, outlines for the displays in `cockpit/plans.ts` |
 | CabinLight, CockpitGeometry, CockpitMaterials, CockpitScreens, CockpitHUD, CockpitCamera | `cockpit/`, put together in `Cockpit.ts` |
 | Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
@@ -33,6 +33,7 @@ The brief's module names, and where each one lives:
 | Economy, Inventory | `sim/Economy.ts`, `sim/Inventory.ts` |
 | Flying in by hand | `sim/Approach.ts` (guidance and catch), `render/WorkView.ts` (frames of light) |
 | Mining | `sim/Asteroids.ts`, `sim/Rigs.ts`, `data/deposits.ts`, `core/MinerDesk.ts`, `render/AsteroidView.ts`, `render/WorkView.ts` |
+| Other ships, fights, the law | `sim/Traffic.ts` (timetable), `sim/Pilots.ts` (how they fly and aim), `core/FleetDesk.ts` (meetings, weapons, police), `data/weapons.ts`, `render/CraftView.ts` |
 | Pilot's record | `sim/Career.ts`, `cockpit/pages/PilotPage.ts` |
 | Missions | `sim/Missions.ts` (job boards), `cockpit/pages/MissionsPage.ts`, `ui/missionText.ts` |
 
@@ -60,10 +61,10 @@ Engine.advance
 | --- | --- |
 | Frame rate | 60 fps at 1920×1080 on a mid-range desktop GPU |
 | Simulation | under 2 ms a frame at any time setting |
-| Draw calls | under 110 a frame in space, about 125 at a port |
+| Draw calls | under 110 a frame in space, about 125 at a port and 140 beside a station, more with several ships close by |
 | Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
 | Texture memory | under 200 MB with the glow on at 1920×1080 |
-| Download | under 400 kB compressed, with no image files |
+| Download | under 450 kB compressed, with no image files |
 
 How the design serves them:
 
@@ -138,6 +139,16 @@ How the design serves them:
 - **Rigs** are saved as the place, the good, the rate and the time of the last visit. What is in the bunker follows from the date.
 - **Ranks** are ladders in `sim/Career.ts`: a list of names with the score each needs. `Career` holds the lifetime figures behind the scores.
   Old saves get theirs worked out from what they do hold.
+
+## Traffic and fights
+
+- **Ordinary traffic is a timetable.** `sim/Traffic.ts` works out from the date which ships are at a place, and where. They cost nothing while far
+  away, are right at any time setting, and are not saved.
+- **A ship in an incident becomes live.** `FleetDesk.wake` puts it into `GameState.craft`, and from then on `sim/Pilots.ts` flies it with the same engines
+  and turning rates as the player's ship. Positions are in the player's frame of reference; `shift` converts them when that changes.
+- **`FleetDesk` owns everything between ships**: meetings, shots, missiles, shields, demands, police checks and fines. Shots, missiles and flashes are
+  short-lived and not saved. `cues` tells `Sound` what was heard.
+- `render/CraftView.ts` draws models within 16 km, at most six, and a light for the others.
 
 ## Ships
 

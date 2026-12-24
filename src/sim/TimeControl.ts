@@ -41,6 +41,10 @@ function flightLimit(
 ): WarpLimit {
   const { ship } = state;
   const world = system.get(ship.refId);
+  if (!state.docked && !state.landed) for (const c of state.craft) {
+    if (c.mood === 'attack' || c.mood === 'demand') return { max: 1, reason: 'pirates or police close by' };
+    if (c.mood === 'convoy') return { max: 1, reason: 'escort' };
+  }
   if (state.docking) {
     // The long way down from orbit altitude may go faster than the landing itself.
     const high = state.docking.site && length(ship.position) - world.radius > 30;

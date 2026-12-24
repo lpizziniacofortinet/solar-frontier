@@ -127,6 +127,7 @@ export class Input {
       slide: slides ? clamp(across + pad.lookX, -1, 1) : 0,
       lift: slides ? clamp(upward - pad.lookY, -1, 1) : 0,
       boost: (shift && !close) || (this.enabled && this.pad.boost),
+      fire: on('Space') === 1 || (this.enabled && this.pad.fire),
     };
   }
 }

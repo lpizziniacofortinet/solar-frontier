@@ -42,24 +42,36 @@ export class PilotPage implements Page {
   private record(p: Painter): void {
     const { state } = this.sim, { career } = state, { x, y } = AREA, w = 640;
     (Object.keys(LADDERS) as Ladder[]).forEach((ladder, i) => {
-      const { name, unit, rungs } = LADDERS[ladder], s = standingOf(ladder, score(state, ladder)), top = y + 52 + i * 150;
-      p.rect(x, top, w, 136, INK.panel);
-      p.box(x, top, w, 136);
-      p.text(x + 20, top + 26, name, { size: 16, color: INK.quiet });
-      p.text(x + 20, top + 56, s.title, { size: 28, color: s.next ? INK.amber : INK.green });
-      p.text(x + w - 20, top + 30, `${number(s.score)} ${unit}`, { size: 18, align: 'right' });
-      p.text(x + w - 20, top + 58, s.next ? `${s.next} at ${number(s.goal)}` : 'Nobody stands higher', { size: 15, align: 'right', color: INK.quiet });
-      p.bar(x + 20, top + 80, w - 40, 12, s.progress, INK.cyan);
+      const { name, unit, rungs } = LADDERS[ladder], s = standingOf(ladder, score(state, ladder)), top = y + 52 + i * 113;
+      p.rect(x, top, w, 103, INK.panel);
+      p.box(x, top, w, 103);
+      p.text(x + 20, top + 20, name, { size: 15, color: INK.quiet });
+      p.text(x + 20, top + 46, s.title, { size: 25, color: s.next ? INK.amber : INK.green });
+      p.text(x + w - 20, top + 22, `${number(s.score)} ${unit}`, { size: 17, align: 'right' });
+      p.text(x + w - 20, top + 46, s.next ? `${s.next} at ${number(s.goal)}` : 'Nobody stands higher', { size: 15, align: 'right', color: INK.quiet });
+      p.bar(x + 20, top + 64, w - 40, 10, s.progress, INK.cyan);
       const step = (w - 40) / rungs.length;
-      rungs.forEach((_, n) => p.rect(x + 20 + n * step, top + 108, step - 6, 10, n <= s.rung ? INK.amber : INK.faint));
+      rungs.forEach((_, n) => p.rect(x + 20 + n * step, top + 84, step - 6, 8, n <= s.rung ? INK.amber : INK.faint));
     });
-    p.rect(x, y + 502, w, 154, INK.panel);
-    p.box(x, y + 502, w, 154);
-    p.text(x + 20, y + 528, 'Good name', { size: 16, color: INK.quiet });
-    p.text(x + 20, y + 558, rankOf(state.reputation), { size: 24, color: INK.amber });
-    p.text(x + w - 20, y + 532, `${Math.round(state.reputation)} of 100`, { size: 18, align: 'right' });
-    p.bar(x + 20, y + 584, w - 40, 12, state.reputation / 100, INK.cyan);
-    p.text(x + 20, y + 624, 'Jobs done well raise it, and stations pay more for it.', { size: 15, color: INK.quiet });
+    const half = (w - 12) / 2, at = y + 506, { law } = state, due = law.fine + law.wanted;
+    p.rect(x, at, half, 150, INK.panel);
+    p.box(x, at, half, 150);
+    p.text(x + 20, at + 22, 'Good name', { size: 15, color: INK.quiet });
+    p.text(x + 20, at + 50, rankOf(state.reputation), { size: 23, color: INK.amber });
+    p.text(x + half - 20, at + 50, `${Math.round(state.reputation)} of 100`, { size: 17, align: 'right' });
+    p.bar(x + 20, at + 72, half - 40, 10, state.reputation / 100, INK.cyan);
+    p.wrap(x + 20, at + 104, half - 40, 'Jobs done well raise it, and stations pay more for it.', { size: 14, color: INK.quiet, lines: 2 });
+    const x1 = x + half + 12;
+    p.rect(x1, at, half, 150, INK.panel);
+    p.box(x1, at, half, 150, due ? INK.red : undefined);
+    p.text(x1 + 20, at + 22, 'The law', { size: 15, color: INK.quiet });
+    p.text(x1 + 20, at + 50, law.wanted ? 'Wanted' : law.fine ? 'Fined' : 'Clean', { size: 23, color: due ? INK.red : INK.green });
+    if (due) p.text(x1 + half - 20, at + 50, credits(due), { size: 17, align: 'right', color: INK.red });
+    if (!due) p.wrap(x1 + 20, at + 80, half - 40, 'The police have nothing against you.', { size: 14, color: INK.quiet, lines: 2 });
+    else {
+      p.text(x1 + 20, at + 78, law.wanted ? 'Police attack on sight.' : 'Due within five days.', { size: 14, color: INK.quiet });
+      p.button('pay', x1 + 20, at + 96, half - 40, 40, !state.docked ? 'Dock to pay' : state.credits < due ? 'Not enough credits' : `Pay ${credits(due)}`, { run: () => this.sim.fleet.pay(), tone: 'primary', disabled: !state.docked || state.credits < due });
+    }
 
     const x2 = 712, w2 = 544;
     p.rect(x2, y + 52, w2, AREA.h - 52, INK.panel);
@@ -71,9 +83,9 @@ export class PilotPage implements Page {
       ['Worlds visited', `${worlds.filter(seen).length} of ${worlds.length}`], ['Worlds landed on', number(career.landedOn.length)], ['Stations and ports', `${this.order.filter((b) => b.isStation && seen(b)).length} of ${this.order.length - worlds.length}`],
       ['Trading profit', credits(state.ledger.profit)], ['Paid for jobs', credits(career.wages)], ['Survey data sold', credits(career.data)],
       ['Jobs done', number(state.missions.completed)], ['Goods sold', `${number(career.traded)} t`], ['Mined', `${number(career.mined)} t`],
-      ['Fuel scooped', `${(career.scooped / 100).toFixed(1)} tanks`], ['Ships lost', number(career.shipsLost)],
+      ['Fuel scooped', `${(career.scooped / 100).toFixed(1)} tanks`], ['Pirates destroyed', number(career.kills)], ['Bounties', credits(career.bounties)], ['Ships helped', number(career.rescued)], ['Ships lost', number(career.shipsLost)],
     ];
-    lines.forEach(([name, value], i) => fact(p, x2 + 24, y + 82 + i * 32.5 + Math.floor(i / 3) * 5, w2 - 48, name, value));
+    lines.forEach(([name, value], i) => fact(p, x2 + 24, y + 82 + i * 28 + Math.floor(i / 3) * 4, w2 - 48, name, value));
   }
 
   private worlds(p: Painter): void {

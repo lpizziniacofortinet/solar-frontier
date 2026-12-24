@@ -1,4 +1,5 @@
 import { SHIPS } from '../data/ships';
+import { usedPrice, weapon } from '../data/weapons';
 import { type UpgradeKind, partPrice, upgrade } from '../data/upgrades';
 import { type Quat, type Vec3, quat, rotate, vec } from './math';
 
@@ -49,6 +50,12 @@ export interface SpacecraftSpec {
   cutter: number;
   /** Speed of the fuel scoop, or 0 without one. */
   scoop: number;
+  /** Fire that the energy shield takes, and how fast it comes back, points a second. */
+  screen: number;
+  screenRate: number;
+  /** Charge that the power plant holds for lasers and shield, and makes in a second. */
+  power: number;
+  powerRate: number;
 }
 
 export const SPACECRAFT: Record<string, SpacecraftSpec> = Object.fromEntries(SHIPS.map((s) => [s.id, s]));
@@ -74,11 +81,19 @@ export interface ShipState {
   heat: number;
   /** Signed main engine output, for effects and instruments: 1 is full, above 1 is boost. */
   thrust: number;
+  /** What is on each weapon mount, by id. */
+  weapons: (string | null)[];
+  missiles: number;
+  /** Points left in the energy shield, charge in the power plant, and heat of the guns up to 100. */
+  screen: number;
+  charge: number;
+  gunHeat: number;
 }
 
 export const createShip = (): ShipState => ({
   specId: WAYFARER.id, upgrades: {}, refId: 'earth', position: vec(), velocity: vec(),
   attitude: quat(), angularVelocity: vec(), fuel: 100, hull: 100, heat: 0, thrust: 0,
+  weapons: [], missiles: 0, screen: 0, charge: WAYFARER.power, gunHeat: 0,
 });
 
 const fitted = new Map<string, SpacecraftSpec>();
@@ -107,5 +122,6 @@ export function tradeIn(ship: ShipState): number {
   for (const [kind, level] of Object.entries(ship.upgrades)) {
     for (const l of upgrade(kind as UpgradeKind).levels.slice(0, level)) parts += partPrice(l, built);
   }
+  for (const w of ship.weapons) parts += w && weapon(w) ? usedPrice(weapon(w)!) * 2 : 0;
   return Math.round((built.price * (0.8 - 0.4 * (1 - ship.hull / 100)) + parts * 0.5) / 10) * 10;
 }

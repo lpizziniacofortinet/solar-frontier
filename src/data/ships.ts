@@ -10,7 +10,7 @@ const wayfarer: SpacecraftSpec = {
   turnRate: vec(0.9, 0.75, 1.6), turnResponse: 5,
   scanTime: 12, scanRange: 1, scanValue: 1,
   armour: 1, impactDamage: 18, safeImpact: 0.3, heatLimit: 1, hardpoints: 1,
-  autoDock: false, thrift: 1, scoop: 0, cutter: 0,
+  autoDock: false, thrift: 1, scoop: 0, cutter: 0, screen: 0, screenRate: 0, power: 100, powerRate: 11,
 };
 
 export const SHIPS: SpacecraftSpec[] = [
@@ -34,7 +34,7 @@ export const SHIPS: SpacecraftSpec[] = [
     note: 'Built for customs work in bad company. Armoured, agile, and thirsty.',
     price: 145_000, yards: ['meridian', 'tharsis'],
     acceleration: 0.32, deltaV: 26_000, tank: 60, cargo: 12, turnRate: vec(1.3, 1, 2.2), turnResponse: 6,
-    scanTime: 9, scanRange: 2, armour: 3, impactDamage: 6, safeImpact: 0.6, heatLimit: 1.3, hardpoints: 4 },
+    scanTime: 9, scanRange: 2, armour: 3, impactDamage: 6, safeImpact: 0.6, heatLimit: 1.3, hardpoints: 4, screen: 50, screenRate: 3, power: 160, powerRate: 18 },
   { ...wayfarer, id: 'atlas', name: 'BR-20 Atlas', role: 'Heavy freighter',
     note: 'The largest ship that still fits a berth. Plan the turn before you need it.',
     price: 210_000, yards: ['tranquility', 'galileo'],

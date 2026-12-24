@@ -1,4 +1,5 @@
 import type { Settings } from '../core/SaveSystem';
+import type { FleetCue } from '../core/FleetDesk';
 import type { Cue, Hit, Scene } from './cues';
 
 /** Loops of noise are this long, so that no ear finds the seam. */
@@ -167,7 +168,7 @@ export class Sound {
     if (s.approach && this.settings.music) this.music(now); else this.stopMusic();
   }
 
-  play(cue: Cue | Hit): void {
+  play(cue: Cue | FleetCue | Hit): void {
     if (!this.ctx || !this.awake) return;
     if (typeof cue !== 'string') { this.thud(70, 0.5 * cue.hit + 0.2, 0.5); this.rush(900, 0.4 * cue.hit, 0.35); return this.creak(0.2 * cue.hit); }
     switch (cue) {
@@ -182,6 +183,11 @@ export class Sound {
       case 'touchdown': this.thud(48, 0.6, 0.55); this.rush(500, 0.22, 0.8, 0.05); this.creak(0.10); return;
       case 'release': this.thud(80, 0.4, 0.25); this.rush(1900, 0.12, 0.5, 0.08); return;
       case 'lowFuel': for (let i = 0; i < 3; i++) this.note(660, i * 0.28, 0.16, 0.07, 'triangle'); return;
+      case 'pulse': this.zap(1900, 240, 0.11, 0.13); this.rush(2600, 0.10, 0.05); return;
+      case 'shield': this.zap(420, 1300, 0.09, 0.22); this.rush(3400, 0.12, 0.2); return;
+      case 'missile': this.rush(620, 0.5, 1.4); this.thud(90, 0.3, 0.2); return;
+      case 'boom': this.thud(42, 0.9, 1.3); this.rush(300, 0.6, 1.5); this.rush(1400, 0.25, 0.5); return;
+      case 'raiders': for (let i = 0; i < 3; i++) { this.note(392, i * 0.3, 0.13, 0.08, 'square'); this.note(311, i * 0.3 + 0.14, 0.13, 0.08, 'square'); } return;
       case 'empty': for (let i = 0; i < 4; i++) this.note(i % 2 ? 330 : 440, i * 0.24, 0.2, 0.08, 'triangle'); return;
     }
   }
@@ -208,6 +214,16 @@ export class Sound {
     const at = this.ctx.currentTime + wait, o = this.ctx.createOscillator();
     o.type = type; o.frequency.value = frequency;
     o.connect(this.fade(level * 2.3, at, seconds, to));
+    o.start(at); o.stop(at + seconds + 0.02);
+  }
+  /** A laser, or a shield that takes one: a tone that slides. */
+  private zap(from: number, to: number, level: number, seconds: number): void {
+    if (!this.ctx || !this.awake) return;
+    const at = this.ctx.currentTime, o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(from, at);
+    o.frequency.exponentialRampToValueAtTime(to, at + seconds);
+    o.connect(this.fade(level, at, seconds));
     o.start(at); o.stop(at + seconds + 0.02);
   }
   /** Something heavy: a low tone that falls. */

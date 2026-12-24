@@ -6,6 +6,8 @@ export interface Commodity {
   /** Tonnes a station typically handles. Thin markets move further when you trade. */
   volume: number;
   note: string;
+  /** Dealt in openly at these stations only. Everywhere else it is contraband. */
+  legalAt?: string[];
 }
 
 export const COMMODITIES: Commodity[] = [
@@ -19,6 +21,12 @@ export const COMMODITIES: Commodity[] = [
   { id: 'medical', name: 'Medical supplies', price: 540, volume: 45, note: 'Medicines and surgical equipment.' },
   { id: 'fuel', name: 'Fuel', price: 24, volume: 600, note: 'Deuterium and helium-3 skimmed from the gas giants. Your own tank takes the same fuel.' },
   { id: 'science', name: 'Scientific equipment', price: 850, volume: 30, note: 'Spectrometers, drills and probes for the outer research stations.' },
+  { id: 'arms', name: 'Personal arms', price: 780, volume: 24, legalAt: ['tharsis', 'chryse', 'occator', 'huygens'],
+    note: 'Legal where help is far away. Elsewhere the police take them, and a back door pays double.' },
+  { id: 'stims', name: 'Stimulants', price: 1150, volume: 16, legalAt: ['occator', 'kraken', 'caloris'],
+    note: 'They keep miners awake for a week. Banned nearly everywhere, and wanted nearly everywhere.' },
 ];
 
+/** Whether having it on board breaks the law at a station. */
+export const banned = (id: string, stationId: string): boolean => { const { legalAt } = commodity(id); return !!legalAt && !legalAt.includes(stationId); };
 export const commodity = (id: string): Commodity => COMMODITIES.find((c) => c.id === id)!;

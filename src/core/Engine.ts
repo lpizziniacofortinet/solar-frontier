@@ -8,6 +8,7 @@ import { TICK } from '../sim/constants';
 import { dot, length, normalize, sub } from '../sim/math';
 import { route } from '../sim/Navigation';
 import { noseOf } from '../sim/Spacecraft';
+import type { Craft } from '../sim/Traffic';
 import { Renderer } from '../render/Renderer';
 import type { Hit } from '../cockpit/Cockpit';
 import { CockpitHUD } from '../cockpit/CockpitHUD';
@@ -29,7 +30,7 @@ const ROCK_SIGHT = 170;
 const MAX_TICKS_PER_FRAME = 6;
 
 /** Keys that work a switch, and so click. */
-const KEYS = new Set(['Tab', ...[...'MKIYUCVFRGPJZXTOLB'].map((k) => `Key${k}`), 'Period', 'Comma', 'BracketLeft', 'BracketRight']);
+const KEYS = new Set(['Tab', 'Enter', ...[...'MKIYUCVFRGPJZXTOLB'].map((k) => `Key${k}`), 'Period', 'Comma', 'BracketLeft', 'BracketRight']);
 const PAGE_KEYS = /^(Digit[1-7]|Enter|Escape|Arrow\w+|Key[BN])$/;
 
 /** Connects simulation, renderer and interface, and runs the main loop. */
@@ -65,6 +66,7 @@ export class Engine {
   private constructor(private readonly canvas: HTMLCanvasElement, ui: HTMLElement, sim: Simulation, readonly renderer: Renderer, hasSave: boolean) {
     this.sim = sim;
     renderer.showOrbits = this.settings.orbits;
+    sim.fleet.pirates = this.settings.pirates;
     this.input = new Input(canvas, this.settings);
     this.sound = new Sound(this.settings);
     this.input.pad.onPress = (press) => this.onPad(press);
@@ -121,6 +123,8 @@ export class Engine {
   advance(elapsed: number, seconds: number): void {
     const { sim, renderer } = this;
     const dt = Math.min(elapsed, 0.1);
+    this.input.pad.armed = this.panel === 'none' && sim.fleet.lasers.length > 0 && sim.fleet.hostiles.length > 0;
+    sim.fleet.pirates = this.settings.pirates;
     this.input.pad.poll();
     const { lookX, lookY } = this.input.pad.motion;
     // Close to a berth the second stick slides the ship instead.
@@ -155,7 +159,7 @@ export class Engine {
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
     renderer.effects = this.settings.effects;
-    renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null }, snapshot, seconds, dt, {
+    renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null, fleet: sim.fleet }, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],
       band: this.panel === 'none', aiming: locked && rig.mode === 'cockpit', over: !!this.over,
@@ -172,6 +176,7 @@ export class Engine {
       for (const cue of cues) sound.play(cue);
       if (warned && !cues.some((c) => typeof c !== 'string' || c === 'lowFuel' || c === 'empty')) sound.alert();
     }
+    for (const cue of new Set(sim.fleet.cues.splice(0))) if (!paused) sound.play(cue);
     this.heard = paused ? null : scene;
     sound.update(scene, inside, paused, dt);
   }
@@ -283,7 +288,8 @@ export class Engine {
         return this.look(view);
       }
       case 'KeyF': return this.dockKey();
-      case 'KeyB': return sim.miner.use();
+      case 'KeyB': if (!sim.fleet.hail()) sim.miner.use(); return;
+      case 'Enter': if (sim.fleet.guns.length) sim.fleet.launch(); return;
       case 'KeyR': return sim.surveyor.toggle();
       case 'KeyG': return sim.toggleOrbit();
       case 'KeyP': return sim.toggleAutopilot();
@@ -313,6 +319,9 @@ export class Engine {
       if (code) this.command(code);
       return;
     }
+    // In a fight the button that docks holds the trigger, and the one for the autopilot sends a missile.
+    if (this.input.pad.armed && press === 'dock') return;
+    if (this.input.pad.armed && press === 'autopilot' && this.sim.state.ship.missiles) return this.sim.fleet.launch();
     if (press === 'ahead') return this.renderer.rig.recentre();
     this.command({ dock: 'KeyF', stop: 'KeyX', autopilot: 'KeyP', target: 'KeyT', pages: 'Tab', faster: 'Period', slower: 'Comma', scan: 'KeyR',
       view: this.renderer.rig.mode === 'cockpit' ? 'KeyV' : 'KeyC' }[press as string]!);
@@ -324,21 +333,28 @@ export class Engine {
     saveSettings(this.settings);
   }
 
-  /** Pick the body closest to the nose, within a generous cone. */
+  /** Pick the ship, rock or world closest to the nose, within a generous cone. Those who shoot come first. */
   private targetAhead(): void {
     const { state, system, eph } = this.sim;
     const nose = noseOf(state.ship);
     const ship = this.sim.snapshot(1).shipPosition;
     let best: string | null = null, rock: string | null = null, closest = Math.cos(0.35);
+    const { fleet } = this.sim, towards = (c: Craft) => dot(nose, normalize(sub(c.ship.position, state.ship.position)));
+    const seen = fleet.all.filter((c) => c.id !== state.contact && towards(c) > closest && (fleet.gap(c) < 60 || c.mood === 'adrift')).sort((a, b) => Number(fleet.isHostile(b)) - Number(fleet.isHostile(a)) || towards(b) - towards(a));
+    // With nobody ahead, look round for whoever is attacking.
+    const other = seen[0] ?? fleet.hostiles.filter((c) => c.id !== state.contact).sort((a, b) => fleet.gap(a) - fleet.gap(b))[0];
+    if (other) return fleet.pick(other.id);
+    if (fleet.hostiles.some((c) => c.id === state.contact)) return;
+    fleet.pick(null);
     for (const body of system.bodies) {
       const d = dot(nose, normalize(sub(eph.position[body.id], ship)));
       if (d > closest) { closest = d; best = body.id; }
     }
     // In the belt, a rock near the nose comes before a world far behind it.
     if (state.ship.refId === 'sun') for (const r of rocksRound(ship)) {
-      const to = sub(r.at, ship), d = length(to), towards = dot(nose, normalize(to));
-      if (d > ROCK_SIGHT || towards < Math.cos(0.35) || r.id === state.rock) continue;
-      const near = towards - d * 2e-4;
+      const to = sub(r.at, ship), d = length(to), ahead = dot(nose, normalize(to));
+      if (d > ROCK_SIGHT || ahead < Math.cos(0.35) || r.id === state.rock) continue;
+      const near = ahead - d * 2e-4;
       if (!rock || near > closest) { closest = near; rock = r.id; }
     }
     if (rock) return this.sim.miner.select(rock);

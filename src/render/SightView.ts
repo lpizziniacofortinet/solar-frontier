@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FleetDesk } from '../core/FleetDesk';
 import type { RockFix } from '../core/MinerDesk';
 import type { GameState } from '../core/GameState';
 import type { Snapshot } from '../core/Simulation';
@@ -54,6 +55,7 @@ export class SightView {
   private readonly prograde: Mark;
   private readonly arrow: Mark;
   private readonly corners: Mark[];
+  private readonly others: Record<'friend' | 'police' | 'foe', Mark[]>;
   private readonly names = new Map<string, Mark>();
   private readonly caption: Mark;
   private readonly captionCtx: CanvasRenderingContext2D;
@@ -78,7 +80,10 @@ export class SightView {
       const x = i % 2 ? 14 : 2, y = i < 2 ? 2 : 14;
       line(c, INK.amber, [[x, y, 16 - x, y], [x, y, x, 16 - y]], 2.4);
     }));
-    this.scene.add(this.reticle, this.stick, this.prograde, this.arrow, ...this.corners);
+    // Other ships get a small open wedge under them, in the colour of what they are.
+    const wedges = (color: string, n: number) => Array.from({ length: n }, () => mark(16, 12, (c) => line(c, color, [[2, 10, 8, 3], [8, 3, 14, 10]], 2)));
+    this.others = { friend: wedges(INK.cyan, 8), police: wedges('#8fb8ff', 4), foe: wedges(INK.red, 6) };
+    this.scene.add(...this.others.friend, ...this.others.police, ...this.others.foe, this.reticle, this.stick, this.prograde, this.arrow, ...this.corners);
     for (const body of system.bodies) {
       const name = writing(body.name, body.isStation ? '#8fd9e0' : '#a9bfc4');
       this.names.set(body.id, name);
@@ -109,7 +114,7 @@ export class SightView {
   /** Whole pixels, so that thin strokes stay crisp. */
   private put(m: Mark, x: number, y: number): void { m.visible = true; m.position.set(Math.round(x), Math.round(this.height - y), 0); }
 
-  update(state: GameState, rock: RockFix | null, frame: Snapshot, project: (direction: { x: number; y: number; z: number }) => ScreenPoint, fov: number,
+  update(state: GameState, rock: RockFix | null, fleet: FleetDesk, frame: Snapshot, project: (direction: { x: number; y: number; z: number }) => ScreenPoint, fov: number,
     view: { labels: boolean; external: boolean; stick: { x: number; y: number } | null; bottom: number }): void {
     for (const m of this.scene.children) m.visible = false;
     const { system, width, height } = this;
@@ -118,7 +123,21 @@ export class SightView {
     const focal = height / 2 / Math.tan((fov * Math.PI) / 360);
 
     // A rock that was picked out takes the brackets while it is close.
-    const picked = rock && !state.autopilot ? rock : null;
+    const contact = fleet.contact;
+    const used = { friend: 0, police: 0, foe: 0 };
+    for (const c of fleet.all) {
+      const to = sub(c.ship.position, state.ship.position), d = length(to), way = normalize(to), at = project(way);
+      if (c === contact) {
+        if (inSight(at)) { this.bracket(at, (0.014 / d) * focal, `${c.name}  ${formatDistance(d)}`); taken.push(at); } else this.point(at, view.bottom);
+        continue;
+      }
+      const kind = fleet.isHostile(c) || c.kind === 'pirate' ? 'foe' : c.kind === 'patrol' ? 'police' : 'friend';
+      if ((d > 40 && kind !== 'foe') || !inSight(at) || (!view.labels && kind !== 'foe')) continue;
+      const wedge = this.others[kind][used[kind]++];
+      if (wedge) this.put(wedge, at.x, at.y + Math.max(12, (0.02 / d) * focal));
+    }
+
+    const picked = rock && !state.autopilot && !contact ? rock : null;
     if (picked) {
       const to = sub(picked.rock.at, frame.shipPosition), at = project(normalize(to));
       if (inSight(at)) { this.bracket(at, (picked.rock.size / length(to)) * focal, `${picked.rock.name}  ${formatDistance(picked.gap)}`); taken.push(at); } else this.point(at, view.bottom);
@@ -131,7 +150,7 @@ export class SightView {
       const at = project(way), isTarget = body.id === state.targetId;
       const gap = body.kind === 'moon' ? distance(frame.eph.position[body.parent!.id], frame.eph.position[body.id]) : 0;
       const radius = ((body.kind === 'planet' || body.kind === 'moon' ? drawnRadius(body, d, gap) : body.radius) / d) * focal;
-      if (isTarget && !picked) {
+      if (isTarget && !picked && !contact) {
         if (inSight(at)) { this.bracket(at, radius, `${body.name}  ${formatDistance(d)}`); taken.push(at); }
         else if (body.id !== state.docked) this.point(at, view.bottom);
         continue;

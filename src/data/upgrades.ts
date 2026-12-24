@@ -1,6 +1,6 @@
 import type { SpacecraftSpec } from '../sim/Spacecraft';
 
-export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop' | 'laser';
+export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop' | 'laser' | 'screen' | 'power';
 
 export interface UpgradeLevel {
   /** For a Wayfarer; larger ships pay more, see `partPrice`. */
@@ -59,6 +59,16 @@ export const UPGRADES: Upgrade[] = [
     effect: (s) => (s.cutter ? `cuts a tonne every ${Math.round(1 / s.cutter)} seconds` : 'none'), levels: [
       { price: 2800, change: () => ({ cutter: 1 / 6 }) },
       { price: 9500, change: () => ({ cutter: 1 / 3 }) },
+    ] },
+  { kind: 'screen', name: 'Energy shield', note: 'Stops lasers and missiles, and charges itself again after a rest. No help in a collision.',
+    effect: (s) => (s.screen ? `takes ${s.screen} points of fire, back at ${s.screenRate} a second` : 'none'), levels: [
+      { price: 3800, change: (s) => ({ screen: s.screen + 60, screenRate: s.screenRate + 3 }) },
+      { price: 12_000, change: (s) => ({ screen: s.screen + 140, screenRate: s.screenRate + 6 }) },
+    ] },
+  { kind: 'power', name: 'Power plant', note: 'Charge for lasers and the energy shield.',
+    effect: (s) => `holds ${s.power} units, makes ${s.powerRate} a second`, levels: [
+      { price: 2600, change: (s) => ({ power: s.power + 50, powerRate: s.powerRate + 6 }) },
+      { price: 8500, change: (s) => ({ power: s.power + 120, powerRate: s.powerRate + 15 }) },
     ] },
 ];
 

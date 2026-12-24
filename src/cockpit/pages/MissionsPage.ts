@@ -9,7 +9,7 @@ import type { Painter } from '../CockpitScreens';
 import type { Page } from '../ConsolePages';
 import { arrows, credits, fact, heading, row, stepIn } from './widgets';
 
-const TINT: Record<MissionKind, string> = { delivery: INK.cyan, passengers: INK.cyan, collection: INK.cyan, emergency: INK.red, survey: INK.green, race: INK.amber };
+const TINT: Record<MissionKind, string> = { delivery: INK.cyan, passengers: INK.cyan, collection: INK.cyan, emergency: INK.red, survey: INK.green, race: INK.amber, bounty: INK.red, escort: INK.amber, rescue: INK.green };
 
 /** Jobs under way, and the station's job board while docked. */
 export class MissionsPage implements Page {
@@ -41,13 +41,13 @@ export class MissionsPage implements Page {
   private board(p: Painter, y: number): number {
     const { sim } = this;
     const { state, system, eph } = sim;
-    const { x } = AREA, w = 740, h = 36, offers = this.offers;
+    const { x } = AREA, w = 740, h = 28, offers = this.offers;
     const columns = [{ x: 14 }, { x: 150, max: 340 }, { x: 624, right: true }, { x: 728, right: true }];
     p.text(x, y + 8, `Work at ${system.get(state.docked!).name}`, { size: 15, color: INK.quiet });
     heading(p, x, y + 8, [{ x: 624, right: true }, { x: 728, right: true }], ['Time', 'Pay']);
     const m = offers.find((o) => o.id === this.selected) ?? offers[0];
     this.selected = m?.id ?? '';
-    offers.slice(0, 8).forEach((o, i) => {
+    offers.slice(0, 11).forEach((o, i) => {
       const barred = !!sim.jobs.refusal(o);
       row(p, `job-${o.id}`, x, y + 24 + i * h, w, h, o.id === this.selected, () => { this.selected = o.id; }, columns, [
         { text: KIND_NAMES[o.kind], color: barred ? INK.quiet : TINT[o.kind], size: 15 }, { text: headline(o, system), color: barred ? INK.quiet : INK.text },
@@ -59,7 +59,7 @@ export class MissionsPage implements Page {
       p.rect(780, y, 476, 322, INK.panel);
       p.box(780, y, 476, 322);
       p.text(l, y + 28, headline(m, system), { size: 19, color: INK.cyan, max: inner });
-      p.wrap(l, y + 58, inner, briefing(m, system), { size: 15, lines: 5 });
+      p.wrap(l, y + 58, inner, briefing(m, system), { size: 15, lines: 6 });
       const there = m.kind === 'collection' ? null : courseTo(nextStop(m), state, system, eph).eta;
       const at = y + 178;
       fact(p, l, at, inner, 'Pay', credits(payFor(m, state.reputation)), INK.amber);

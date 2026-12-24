@@ -1,5 +1,5 @@
 import type { Simulation } from '../../core/Simulation';
-import { COMMODITIES, commodity } from '../../data/commodities';
+import { COMMODITIES, banned, commodity } from '../../data/commodities';
 import { STATIONS } from '../../data/stations';
 import { listing, market, quote } from '../../sim/Economy';
 import { averageCost, held } from '../../sim/Inventory';
@@ -58,7 +58,7 @@ export class TradePage implements Page {
       p.text(x, y + 14, 'Prices round the system', { size: 22, color: INK.cyan });
       p.text(x, y + 42, 'Dock at a station or land at a port to buy and sell.', { size: 14, color: INK.quiet });
     }
-    const top = y + 88, h = 42;
+    const top = y + 86, h = 36;
     if (here) {
       const columns = [{ x: 16 }, { x: 370, right: true }, { x: 456, right: true }, { x: 540, right: true }, { x: 624, right: true }, { x: 712, right: true }];
       heading(p, x, top - 14, columns, ['Goods', 'Buy at', 'Sell at', 'In stock', 'Wanted', 'On board']);
@@ -68,10 +68,10 @@ export class TradePage implements Page {
         row(p, `good-${l.id}`, x, top + i * h, w, h, l.id === this.selected, () => this.select(l.id), columns, [
           { text: commodity(l.id).name, size: 17 }, { text: `${number(l.buy)}${arrow}`, color: l.level < 0.85 ? INK.green : INK.text, size: 17 },
           { text: number(l.sell), color: l.level > 1.15 ? INK.green : INK.text, size: 17 },
-          l.stock ? String(l.stock) : 'none', l.demand ? String(l.demand) : 'none', { text: on ? `${on} t` : '', color: INK.amber }]);
+          banned(l.id, here) ? { text: 'banned', color: INK.red } : l.stock ? String(l.stock) : 'none', l.demand ? String(l.demand) : 'none', { text: on ? `${on} t` : '', color: INK.amber }]);
       });
       const last = state.ledger.trades.slice(0, 3);
-      const at = top + 10 * h + 30;
+      const at = top + COMMODITIES.length * h + 24;
       p.text(x, at, `Trading profit ${signed(state.ledger.profit)} cr`, { size: 16, color: state.ledger.profit < 0 ? INK.red : INK.green });
       if (!last.length) p.text(x, at + 28, 'No trades yet. Buy where a price is green, sell where it is dearer.', { size: 15, color: INK.quiet });
       last.forEach((t, i) => {
@@ -113,7 +113,7 @@ export class TradePage implements Page {
     const canBuy = sim.trade.maxBuy(id), canSell = sim.trade.maxSell(id), on = held(state.cargo, id);
     const cost = quote(state.market, here, id, state.time, n, 'buy'), income = quote(state.market, here, id, state.time, n, 'sell');
     const mayBuy = n <= canBuy, maySell = n <= canSell;
-    const whyNot = () => (listing(state.market, here, id, state.time).stock < 1 ? 'Out of stock' : sim.trade.cargoFree < 1 ? 'Hold is full' : 'Not enough credits');
+    const whyNot = () => (banned(id, here) ? 'Banned here' : listing(state.market, here, id, state.time).stock < 1 ? 'Out of stock' : sim.trade.cargoFree < 1 ? 'Hold is full' : 'Not enough credits');
     p.button('buy', l, at + 58, (inner - 10) / 2, 50, mayBuy ? `Buy ${credits(cost)}` : canBuy ? `${canBuy} t at most` : whyNot(),
       { hint: mayBuy ? 'B' : '', run: () => sim.trade.buy(id, this.amount), tone: 'primary', disabled: !mayBuy });
     p.button('sell', l + (inner + 10) / 2, at + 58, (inner - 10) / 2, 50, maySell ? `Sell ${credits(income)}` : canSell ? `${canSell} t at most` : on ? 'None wanted' : 'None on board',
@@ -136,10 +136,10 @@ export class TradePage implements Page {
     const others = STATIONS.filter((s) => s.body.id !== here).map((s) => ({
       id: s.body.id, name: s.body.name, sell: listing(state.market, s.body.id, id, state.time).sell, time: courseTo(s.body.id, state, sim.system, sim.eph).eta,
     })).sort((a, b) => b.sell - a.sell);
-    const h = here ? 30 : 40, columns = [{ x: 12, max: 170 }, { x: 278, right: true }, { x: 350, right: true }, { x: w - 28, right: true }];
+    const h = here ? 28 : 40, columns = [{ x: 12, max: 170 }, { x: 278, right: true }, { x: 350, right: true }, { x: w - 28, right: true }];
     others.forEach((o, i) => row(p, `to-${o.id}`, x + 8, y + 32 + i * h, w - 16, h, o.id === state.targetId, () => sim.setTarget(o.id), columns, [
       { text: o.name, size: 15, color: o.id === state.targetId ? INK.amber : INK.text }, { text: formatDuration(o.time), size: 14, color: INK.quiet }, { text: number(o.sell), size: 15 },
       basis === null ? '' : { text: signed(o.sell - basis), size: 15, color: o.sell < basis ? INK.red : INK.green }]));
-    p.text(l, y + 32 + others.length * h + 18, 'Press a place to set course for it.', { size: 13, color: INK.quiet });
+    p.text(l, y + 32 + others.length * h + 14, 'Press a place to set course for it.', { size: 13, color: INK.quiet });
   }
 }

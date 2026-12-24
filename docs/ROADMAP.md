@@ -19,7 +19,7 @@ A review of what is still missing as of **v0.10.0** compared to a complete *Fron
 
 ## 2. Multiple Purchasable Ships
 
-**Done in v0.12.0** (`src/data/ships.ts`, `src/render/ships/`). Weapon mounts are listed but empty until v0.14.0.
+**Done in v0.12.0** (`src/data/ships.ts`, `src/render/ships/`). Weapon mounts are in use since v0.14.0.
 
 `src/sim/Spacecraft.ts` already defines a `SPACECRAFT` registry of `SpacecraftSpec` entries and `docs/ARCHITECTURE.md` notes this as a natural next step, yet only the starter **HX-4 Wayfarer** exists.
 
@@ -36,7 +36,7 @@ A review of what is still missing as of **v0.10.0** compared to a complete *Fron
 
 ## 3. Simulated NPC Ships, Combat & Law
 
-Station traffic in `src/render/StationView.ts` (`TrafficView`) is currently cosmetic circling sprites with no simulation presence.
+**Done in v0.14.0** (`src/sim/Traffic.ts`, `src/sim/Pilots.ts`, `src/core/FleetDesk.ts`, `src/render/CraftView.ts`). The cosmetic traffic is gone.
 
 - **Simulated NPC vessels** (`src/sim/Traffic.ts`):
   - Traders, system patrol craft, and pirates flying between stations/ports, visible on the centre radar, targetable with `T`, and inspectable on the right MFD.
@@ -86,7 +86,7 @@ Station traffic in `src/render/StationView.ts` (`TrafficView`) is currently cosm
   - Poll `navigator.getGamepads()` in `src/ui/Input.ts` with configurable deadzone, axis mapping, and button bindings.
 - **Save management**:
   - Multiple save slots plus JSON export/import in `src/ui/Menu.ts` & `src/core/SaveSystem.ts` (currently a single `localStorage` slot).
-- **Pilot profile & career ranks** (done in v0.13.0 with Trade, Explorer and Miner; Combat comes with v0.14.0):
+- **Pilot profile & career ranks** (done in v0.13.0 with Trade, Explorer and Miner; Combat in v0.14.0):
   - Separate *Trade*, *Explorer*, and *Combat* ranks (Elite-style ladder), lifetime statistics, and a browsable visited-worlds codex (building on `GameState.visited` and `GameState.surveys`).
 - **Maintainability as features grow**:
   - (Done in v0.12.0.) Split `src/core/Simulation.ts` (~900 lines) into focused command/domain modules (`TradeController`, `MissionController`, `FlightController`) before adding ships, NPCs, and combat.
@@ -101,5 +101,5 @@ Station traffic in `src/render/StationView.ts` (`TrafficView`) is currently cosm
 | **v0.11.0** ✓ | Procedural Web Audio + Gamepad support + Save export/import | Largest immediate feel & accessibility upgrade with low architectural risk |
 | **v0.12.0** ✓ | Purchasable ships + Fuel scooping + Atmospheric drag/re-entry heat | Deepens the existing Sol trading/exploration loop without needing AI/combat yet |
 | **v0.13.0** ✓ | Manual docking/landing + Asteroid/surface mining + Pilot codex/ranks | Completes peaceful *Frontier* careers and skill expression |
-| **v0.14.0** | Simulated NPC traffic + Weapons/shields/combat + Law & bounties | Introduces dynamic risk, encounters, and combat careers |
+| **v0.14.0** ✓ | Simulated NPC traffic + Weapons/shields/combat + Law & bounties | Introduces dynamic risk, encounters, and combat careers |
 | **v1.0.0** | Interstellar hyperdrive + Multi-star sector & star map | Delivers the full *Frontier: Elite II* galaxy-scale loop |

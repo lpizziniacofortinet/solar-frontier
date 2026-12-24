@@ -30,6 +30,7 @@ import type { CelestialBody } from '../sim/CelestialBody';
 import { type Ephemeris, SolarSystem } from '../sim/SolarSystem';
 import { LIMP, SPACECRAFT, specOf, noseOf } from '../sim/Spacecraft';
 import { warpLimit } from '../sim/TimeControl';
+import { FleetDesk } from './FleetDesk';
 import { JobDesk } from './JobDesk';
 import { MinerDesk } from './MinerDesk';
 import { SurveyDesk } from './SurveyDesk';
@@ -45,6 +46,8 @@ export interface Snapshot {
   eph: Ephemeris;
   shipPosition: Vec3;
   attitude: Quat;
+  /** How far this moment lies before the latest tick, seconds of game time. */
+  lag: number;
 }
 
 /** What the air does to the ship at the moment. Worked out every tick, so it is not saved. */
@@ -80,6 +83,7 @@ export class Simulation {
   readonly jobs = new JobDesk(this);
   readonly surveyor = new SurveyDesk(this);
   readonly miner = new MinerDesk(this);
+  readonly fleet = new FleetDesk(this);
   /** Controls after the station and the edge of the system have had their say. */
   private applied: ControlInput = neutralControls();
   /** Messages for the interface, which empties the list as it shows them. */
@@ -104,6 +108,8 @@ export class Simulation {
     if (s.clearance && !system.has(s.clearance)) s.clearance = null;
     if (s.rock && !rockAt(s.rock)) s.rock = null;
     s.rigs = s.rigs.filter((r) => system.has(r.bodyId));
+    s.craft = s.craft.filter((c) => SPACECRAFT[c.ship?.specId] && c.ship.refId === s.ship.refId);
+    if (s.contact && !s.craft.some((c) => c.id === s.contact)) s.contact = null;
     if (s.scan && !system.has(s.scan.bodyId) && s.scan.bodyId !== s.rock) s.scan = null;
     if (s.autopilot?.waypoint && !system.has(s.autopilot.waypoint.bodyId)) s.autopilot.waypoint = null;
     if (s.autopilot && !s.targetId) s.autopilot = null;
@@ -118,6 +124,7 @@ export class Simulation {
 
   /** Begin a new game in place. */
   reset(): void {
+    this.fleet.clear();
     this.state = this.newState();
     this.eph = this.system.ephemeris(this.state.time);
     this.previous = this.capture();
@@ -127,6 +134,7 @@ export class Simulation {
   /** Carry on with another saved flight. Returns false, and changes nothing, when it cannot be flown. */
   load(saved: GameState): boolean {
     if (!this.sanitize(saved)) return false;
+    this.fleet.clear();
     this.state = saved;
     this.eph = this.system.ephemeris(saved.time);
     this.previous = this.capture();
@@ -157,6 +165,7 @@ export class Simulation {
     const { state } = this;
     if (id !== null && !this.system.has(id)) return;
     this.miner.select(null);
+    this.fleet.pick(null);
     if (state.targetId === id) return;
     if (state.docking) state.docking.thenAutopilot = false;
     if (state.autopilot) this.disengage('Autopilot off: destination changed');
@@ -206,7 +215,8 @@ export class Simulation {
     if (state.autopilot) this.disengage('Autopilot off');
     state.cruise = !state.cruise;
     state.stopping = state.circling = false;
-    this.say(state.cruise ? 'Cruise on: flying where the nose points' : 'Cruise off');
+    const c = this.fleet.contact;
+    this.say(!state.cruise ? 'Cruise off' : c ? `Cruise on: flying up to ${c.name}` : 'Cruise on: flying where the nose points');
   }
 
   toggleAssist(): void {
@@ -455,6 +465,7 @@ export class Simulation {
     // The engines will not push a ship further out of charted space.
     if (input.thrust !== 0 && !state.autopilot && this.leavingSystem
       && dot(shipGlobal(state, this.eph), noseOf(state.ship)) * input.thrust > 0) input.thrust = 0;
+    if (this.fleet.snared) input.boost = false;
     this.applied = input;
     if (state.docking && state.docking.phase !== 'launch' && (this.input.thrust || this.input.slide || this.input.lift)) this.dockOrLaunch();
     if (state.docked || state.landed) state.stopping = false;
@@ -470,7 +481,9 @@ export class Simulation {
     state.warp.effective = Math.min(state.warp.requested, limit.max);
     state.warp.reason = state.warp.requested > limit.max ? limit.reason : '';
 
-    if (!state.autopilot && !held && !state.circling) stepAttitude(state.ship, input, state.assist, TICK);
+    // Steering by hand lets go of a ship that cruise was following.
+    if (state.cruise && steering && this.fleet.contact) { state.cruise = false; this.say('Cruise off'); }
+    if (!state.autopilot && !held && !state.circling && !(state.cruise && this.fleet.contact)) stepAttitude(state.ship, input, state.assist, TICK);
     const near = state.assist && !steering ? this.closeIn : null;
     if (near) carry(state.ship, straighten(state.ship, near, TICK));
     this.level(input);
@@ -496,6 +509,7 @@ export class Simulation {
     this.noteVisits();
     this.surveyor.step();
     this.miner.step();
+    this.fleet.step();
     this.bringIn();
     this.jobs.watch();
     this.holdInside();
@@ -570,6 +584,13 @@ export class Simulation {
         this.say(`Arrived at ${place.name}${place.isStation && !docks ? `. Press F for clearance.` : ''}`, 'good');
         if (docks) this.useComputer();
       }
+    } else if (state.cruise && this.fleet.contact) {
+      // Cruise comes up to a ship that was picked, stops beside it and keeps up with it.
+      const other = this.fleet.contact.ship, to = sub(other.position, ship.position), d = length(to), gap = d - 0.3;
+      heading = scale(to, 1 / (d || 1));
+      const speed = Math.sign(gap) * Math.min(3000, Math.sqrt(1.1 * spec.acceleration * Math.abs(gap)), Math.abs(gap) / 2);
+      dv = clampLength(sub(addScaled(other.velocity, heading, speed), ship.velocity), spec.acceleration * (ship.fuel > 0 ? 1 : LIMP) * dt);
+      if (isSolid(world.id)) dv = add(dv, groundGuard(ship, add(sub(ship.velocity, held.velocity), dv), world, system.orientation(world, this.eph), spec.acceleration, dt));
     } else {
       const flight: ManualFlight = {
         input: this.applied, assist: state.assist, stopping: state.stopping,
@@ -821,7 +842,8 @@ export class Simulation {
     const global = shipGlobal(state, eph);
     const ref = system.referenceAt(global, eph, state.ship.refId);
     if (ref.id === state.ship.refId) return;
-    const velocity = shipGlobalVelocity(state, eph);
+    const velocity = shipGlobalVelocity(state, eph), from = state.ship.refId;
+    this.fleet.shift(sub(eph.position[from], eph.position[ref.id]), sub(eph.velocity[from], eph.velocity[ref.id]), ref.id);
     state.ship.refId = ref.id;
     state.ship.position = sub(global, eph.position[ref.id]);
     state.ship.velocity = sub(velocity, eph.velocity[ref.id]);
@@ -906,12 +928,16 @@ export class Simulation {
     }
   }
 
+  /** The ship is lost to someone else's guns. */
+  wreck(how: string): void { this.loseShip(this.system.get(this.state.ship.refId), how); }
+
   private loseShip(body: CelestialBody, how: string): void {
     const { state } = this;
+    this.fleet.clear();
     const { ship } = state;
     ship.hull = 100;
     ship.fuel = 100;
-    ship.heat = 0;
+    ship.heat = ship.gunHeat = 0;
     const lost = cargoTonnes(state.cargo);
     state.cargo = {};
     // Freight and passengers do not survive the loss of the ship, but other jobs go on.
@@ -946,12 +972,12 @@ export class Simulation {
   snapshot(alpha: number): Snapshot {
     const { state, previous, system } = this;
     const { ship } = state;
-    const time = previous.time + (state.time - previous.time) * alpha;
+    const time = previous.time + (state.time - previous.time) * alpha, lag = state.time - time;
     const eph = system.ephemeris(time);
     const { landed } = state;
     if (landed) {
       const q = system.orientation(system.get(landed.bodyId), eph);
-      return { eph, shipPosition: add(eph.position[landed.bodyId], rotate(q, landed.position)), attitude: multiply(q, landed.attitude) };
+      return { eph, lag, shipPosition: add(eph.position[landed.bodyId], rotate(q, landed.position)), attitude: multiply(q, landed.attitude) };
     }
     let from = previous.position;
     if (previous.refId !== ship.refId) {
@@ -959,7 +985,7 @@ export class Simulation {
       from = sub(add(old.position[previous.refId], from), old.position[ship.refId]);
     }
     return {
-      eph,
+      eph, lag,
       shipPosition: add(eph.position[ship.refId], lerp(from, ship.position, alpha)),
       attitude: nlerp(previous.attitude, ship.attitude, alpha),
     };

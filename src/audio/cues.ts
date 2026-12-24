@@ -41,7 +41,7 @@ export function sceneOf(sim: Simulation): Scene {
   return {
     engine: held ? 0 : Math.max(0, ship.thrust), retro: held ? 0 : Math.max(0, -ship.thrust), turn: [w.x, w.y, w.z],
     wind: held ? 0 : Math.min(1, Math.sqrt(sim.air.density) * Math.min(1, sim.air.speed / 1.6)),
-    scan: state.scan?.progress ?? null, cutting: state.drill !== null, mined: state.career.mined, approach: !!state.docking && state.docking.phase !== 'launch',
+    scan: state.scan?.progress ?? null, cutting: state.drill !== null || sim.fleet.burning, mined: state.career.mined, approach: !!state.docking && state.docking.phase !== 'launch',
     berth: state.docked ?? (state.landed ? 'ground' : null), autopilot: !!state.autopilot, target: state.targetId,
     surveys: Object.keys(state.surveys).length, fuel: ship.fuel, hull: ship.hull,
     impact: surface && falling > 0.05 ? surface.height / falling : Infinity,

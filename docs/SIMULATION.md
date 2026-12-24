@@ -185,6 +185,25 @@ splitting an order gains nothing. Stock and demand follow the same need, scarcit
 
 A full tank is 40 tonnes at the station's fuel price. Repairs cost 18 credits per percent of hull.
 
+Banned goods (`legalAt` in `data/commodities.ts`) cost 1.45 times as much where they are banned, and are never in stock there.
+
+## Fights
+
+| | Harm | Range | Charge, heat |
+| --- | --- | --- | --- |
+| Pulse laser | 5 a pulse, four pulses a second (gimballed 3.8) | 4 km | 2.6 and 3.6 a pulse |
+| Beam laser | 30 a second (gimballed 22) | 3 km | 17 and 24 a second |
+| Missile | 55 | 10 km, 16 s of motor | none |
+
+- A fixed laser hits within 0.8° of the nose. A gimballed one follows a target within 11°.
+- Harm goes to the energy shield first, then to the hull, divided by the ship's hull strength. Guns that reach 100% heat stop until they have cooled.
+- Other pilots hit less often the further away you are and the faster you cross their sights: `0.78 − 0.12 per km − 0.55 per km/s`, never under 6%.
+- Once on each autopilot trip, while braking, chance decides on a meeting: up to 12% for pirates, 32% beyond the asteroid belt, both in proportion to what
+  the cargo is worth up to 8,000 credits. One trip in ten brings a distress call. Neither happens before the fifth docking or landing.
+- Attackers get tougher with the worth of the cargo and the pilot's fights.
+- With clearance at a station, the chance of a police check is 14%, or 60% with banned goods on board. The fine is half their value, at least 400 credits.
+- Time runs at ×1 while anyone attacks or makes a demand.
+
 ## Time
 
 Settings are ×1, ×10, ×100 and so on to ×1,000,000. The chosen setting is a request, and the game
