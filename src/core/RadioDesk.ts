@@ -33,6 +33,7 @@ const SAID = 1.3;
 const STALE = 25;
 const HEARING = 200;
 const cr = (n: number): string => Math.round(n).toLocaleString('en-GB');
+const spell = (seconds: number): string => { const h = Math.max(1, Math.round(seconds / 3600)), d = Math.round(h / 24); return h < 48 ? `${h} hour${h > 1 ? 's' : ''}` : `${d} days`; };
 const small = (good: string): string => commodity(good).name.toLowerCase();
 
 /**
@@ -136,7 +137,7 @@ export class RadioDesk extends Desk {
   step(dt: number): void {
     if (!this.on) { if (this.busy) this.clear(); return; }
     for (const c of this.waiting) c.waited += dt;
-    this.waiting = this.waiting.filter((c) => c.waited < STALE);
+    this.waiting = this.waiting.filter((c) => c.waited < (c.weight >= Weight.News ? STALE * 3 : STALE));
     const { call } = this;
     if (!call) { this.calm += dt; this.chatter(); return; }
     this.age += dt;
@@ -325,17 +326,19 @@ export class RadioDesk extends Desk {
   settled(c: Craft | undefined, topic: 'paid' | 'bluffed' | 'called' | 'refused' | 'timeUp'): void { if (c) this.put(this.tell(this.aboard(c), topic), Weight.Danger, { about: c.id, over: true }); }
 
   job(m: ActiveMission, what: 'taken' | 'done' | 'failed'): void {
-    const { system, sim } = this, office = m.kind === 'bounty' || m.kind === 'escort' || m.kind === 'rescue' || m.kind === 'survey';
+    const { system } = this, office = m.kind === 'bounty' || m.kind === 'escort' || m.kind === 'rescue' || m.kind === 'survey';
     const people = m.kind === 'passengers' || m.kind === 'race', role: Role = office ? 'officer' : people ? 'pilot' : 'docker';
     const who = this.speaker(role, `${m.id}.client`, people ? (m.kind === 'race' ? 'A rival' : 'Your passenger') : system.get(m.from).name);
-    const goal = system.get(m.stops[0] ?? m.to).name, facts = { to: goal, tonnes: m.tonnes, good: m.good ? small(m.good) : '', quarry: m.quarry?.name ?? '', pay: cr(m.reward) };
+    const goal = system.get(m.stops[0] ?? m.to).name, facts = { to: goal, tonnes: m.tonnes, good: m.good ? small(m.good) : '', quarry: m.quarry?.name ?? '', pay: cr(m.reward), time: spell(m.allowance) };
     if (what === 'failed') return this.put(this.tell(who, 'jobLate', facts), Weight.Routine);
     if (what === 'done') {
+      // Whoever took delivery at the other end speaks, not the one who gave the job.
+      const there = people ? who : this.speaker(role, `${m.id}.${m.to}.end`, system.get(m.kind === 'bounty' || m.kind === 'survey' ? m.from : m.to).name);
       const thanks = m.kind === 'survey' ? 'jobDoneSurvey' : m.kind === 'race' ? 'jobDoneRace' : m.kind === 'passengers' ? 'jobDonePeople' : office || m.kind === 'emergency' ? 'jobDoneHard' : 'jobDone';
-      return this.put(this.tell(who, thanks, facts), Weight.News);
+      return this.put(this.tell(there, thanks, facts), Weight.News);
     }
     const topic = { delivery: 'jobFreight', emergency: 'jobUrgent', collection: 'jobGoods', passengers: 'jobPeople', survey: 'jobSurvey', race: 'jobRace', bounty: 'jobBounty', escort: 'jobEscort', rescue: 'jobRescue' } as const;
-    this.put(this.tell(who, topic[m.kind], facts), sim.state.docked ? Weight.Routine : Weight.News);
+    this.put(this.tell(who, topic[m.kind], facts), Weight.News);
   }
 
   /** Out of a jump. Empty systems stay silent. */

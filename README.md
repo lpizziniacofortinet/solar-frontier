@@ -198,7 +198,8 @@ Goods differ more in price between stars than within a system, and the last line
 ## People on the radio
 
 Now and then a screen folds down at the top left, and somebody calls: the tower of a station, the dockers when you berth, police, traders passing by, pirates
-who want a share of your cargo, crews in trouble, and whoever gave you a job. Near a station you also overhear others.
+who want a share of your cargo, crews in trouble, and whoever gave you a job. Clients tell you what a mission is about when you accept it, and how much you have been
+credited when it is complete. Near a station you also overhear others.
 
 - **8** and **9** give the answers on the screen. A press on the screen itself skips to the next line.
 - **0** calls the ship that you targeted with **T**, or the nearest station. Ask what sells well: the prices they name are true, and one more press sets the course.

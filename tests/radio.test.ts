@@ -44,7 +44,7 @@ describe('the radio', () => {
 
   it('keeps every line within its screens', () => {
     const facts: Record<string, string> = { ship: 'Pathfinder', place: 'Conamara Ice Base', other: 'Distant Ferryman', load: 'scientific equipment', good: 'scientific equipment', cheap: 'industrial materials', dear: 'scientific equipment', to: 'Conamara Ice Base',
-      from: 'Conamara Ice Base', source: 'Woomera Spaceport', price: '12,345', cost: '12,345', pay: '12,345', fine: '12,345', tonnes: '36', star: 'Epsilon Eridani', power: 'Free Stations League', quarry: 'Grinning Magpie', dock: 'dock' };
+      from: 'Conamara Ice Base', source: 'Woomera Spaceport', price: '12,345', cost: '12,345', pay: '12,345', fine: '12,345', tonnes: '36', time: '47 hours', star: 'Epsilon Eridani', power: 'Free Stations League', quarry: 'Grinning Magpie', dock: 'dock' };
     const from = { name: 'Achterberg', post: 'Conamara Ice Base control', role: 'tower' as const, face: 'tower-a' }, hands = { answer: () => {}, skip: () => {} };
     const asks = new Set<Topic>(['demand', 'hail', 'police', 'tower', 'tip']);
     for (const [topic, ways] of Object.entries(LINES)) for (const line of ways.flat()) {
@@ -72,6 +72,29 @@ describe('the radio', () => {
     // The same person works there next time.
     const name = sim.radio.now?.from.name;
     if (name) { sim.radio.clear(); sim.radio.docked('meridian', false); expect(sim.radio.now!.from.name).toBe(name); }
+  });
+
+  it('says that a mission is accepted, and at the end what was credited', () => {
+    const sim = new Simulation();
+    Object.assign(sim.state, { docked: 'meridian', reputation: 100 });
+    for (const kind of ['delivery', 'survey'] as const) {
+      const offer = sim.jobs.offers().find((o) => o.kind === kind && !sim.jobs.refusal(o))!;
+      sim.jobs.accept(offer.id);
+      const m = sim.state.missions.active.find((a) => a.id === offer.id)!, pay = m.reward.toLocaleString('en-GB'), giver = sim.radio.now!.from;
+      const brief = listen(sim).join(' ');
+      expect(brief).toMatch(/mission accepted/i);
+      expect(brief).toContain(pay);
+      const before = sim.state.credits;
+      // The greeting on docking must not drown it.
+      sim.radio.docked('meridian', false);
+      sim.jobs.end(m, true);
+      expect(sim.state.credits).toBe(before + m.reward);
+      expect(sim.radio.now!.from.role).toBe(giver.role);
+      const end = listen(sim).join(' ');
+      expect(end).toMatch(/mission complete/i);
+      expect(end).toContain(`${pay} credits`);
+      run(sim, 20);
+    }
   });
 
   it('lets the pilot ask a ship for a tip, and set course for it', () => {

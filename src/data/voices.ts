@@ -111,21 +111,62 @@ export const LINES = {
   beacon: [['...anyone... this is the crew of {other}... air for a few hours... please hurry...']],
   aboard: [['We had given up. All of us. Thank you, {ship}.']],
   // --- Work
-  jobFreight: [['Your freight is on board. It goes to {to}. Do not be late, and do not drop it.'], ['Loaded and strapped down. {to} is waiting for it, {ship}.']],
-  jobUrgent: [['They need this at {to} right now. Every hour counts, {ship}. Go!']],
-  jobGoods: [['We need {tonnes} tonnes of {good} here. Where you get it is your business.']],
-  jobPeople: [['So this is the ship? Cosy. {to}, please, and gently.'], ['We are strapped in. Is it always this loud? To {to}, please.']],
-  jobSurvey: [['We need good readings of {to}. Get close, hold her steady, and send us everything.']],
-  jobRace: [['Think you are fast, {ship}? First past {to}. The clock is running.']],
-  jobBounty: [['The {quarry} has hurt a lot of people. Last seen at {to}. Be careful, it will fight.']],
-  jobEscort: [['The {quarry} is coming in to {to} with raiders behind it. Bring it home.']],
-  jobRescue: [['We have a beacon from the {quarry}, near {to}. If anyone is alive, find them.']],
-  jobDone: [['Everything is here. {pay} credits, as agreed. Good work, {ship}.'], ['Right on time. {pay} credits are in your account.']],
-  jobDonePeople: [['Here at last! {pay} credits, and thank you for the ride, {ship}.'], ['That was a smooth trip. Mostly. Here are your {pay} credits.']],
-  jobDoneRace: [['I do not believe it. Fine, here are your {pay} credits. You fly well.']],
-  jobDoneSurvey: [['Beautiful readings, {ship}. {pay} credits, and worth every one of them.']],
-  jobDoneHard: [['It is done, then. {pay} credits, and our thanks. We will remember this, {ship}.'], ['Well flown, {ship}. {pay} credits. People will sleep better tonight.']],
-  jobLate: [['{ship}, we had an agreement. I will have to find someone else.'], ['That job is off, {ship}. I expected better.']],
+  // The first line takes the job on or closes it, the second says what it is worth.
+  jobFreight: [
+    ['Mission accepted, {ship}. Your freight is on board, and it goes to {to}.', 'You have {time}. {pay} credits when it arrives in one piece. Do not drop it.'],
+    ['That is a yes? Good. Mission accepted. Everything is strapped down and bound for {to}.', '{pay} credits on delivery, within {time}. Safe flying, {ship}.'],
+    ['Mission accepted. {to} has been asking for this all week, {ship}.', 'Be there within {time} and {pay} credits are yours.'],
+  ],
+  jobUrgent: [
+    ['Mission accepted, and thank you. They need this at {to} right now, {ship}.', 'You have {time}, no more. {pay} credits if you make it. Go!'],
+    ['Mission accepted. This is an emergency, {ship}. People at {to} are counting on you.', '{time} on the clock, {pay} credits at the end of it. Fly fast.'],
+  ],
+  jobGoods: [
+    ['Mission accepted. We need {tonnes} tonnes of {good}. Where you get it is your business.', 'Bring it here within {time} and we pay {pay} credits. No questions.'],
+    ['You will do it? Mission accepted, then. {tonnes} tonnes of {good}, delivered to our door.', '{pay} credits, if it is here within {time}.'],
+  ],
+  jobPeople: [
+    ['Mission accepted? Wonderful. So this is the ship. Cosy. To {to}, please, and gently.', 'I have to be there within {time}. {pay} credits when I step off.'],
+    ['We are strapped in, {ship}. Is it always this loud? To {to}, please.', 'Mission accepted, as you pilots say. {pay} credits, if we arrive within {time}.'],
+  ],
+  jobSurvey: [
+    ['Mission accepted, {ship}. We need good readings of {to}. Get close and hold her steady.', '{pay} credits for a clean set, within {time}. Our people cannot wait to see it.'],
+    ['Good, mission accepted. Nobody has looked at {to} properly in years, {ship}.', 'Scan it within {time} and {pay} credits are yours.'],
+  ],
+  jobRace: [
+    ['Think you are fast, {ship}? Mission accepted, then! First stop {to}. The clock is running.', '{pay} credits if you finish within {time}. I say you will not.'],
+  ],
+  jobBounty: [
+    ['Mission accepted. The {quarry} has hurt a lot of people. It was last seen at {to}.', 'You have {time}, and {pay} credits wait for you. Be careful, {ship}. It will fight.'],
+    ['Mission accepted, {ship}. Find the {quarry}, near {to}, and put an end to this.', '{pay} credits. The trail goes cold in {time}. Good hunting.'],
+  ],
+  jobEscort: [
+    ['Mission accepted. The {quarry} is coming in to {to} with raiders behind it, {ship}.', 'Bring it home within {time}. {pay} credits, and a crew that gets to see their families.'],
+  ],
+  jobRescue: [
+    ['Mission accepted, {ship}. We have a beacon from the {quarry}, near {to}. Find them.', 'Their air lasts {time}. It pays {pay} credits, but I think you would go anyway.'],
+  ],
+  jobDone: [
+    ['Mission complete, {ship}! It is all here, and not a scratch on it.', 'You have been credited {pay} credits. Come and see us when you want more work.'],
+    ['That is the last of it. Mission complete, and on time. I could get used to that.', '{pay} credits have been credited to you. Good work, {ship}.'],
+    ['We have signed for everything, {ship}. Mission complete.', 'You have been credited {pay} credits. Spend them on something silly.'],
+  ],
+  jobDonePeople: [
+    ['Here at last! That was a smooth trip. Mostly. Mission complete, pilot.', 'You have been credited {pay} credits. Thank you for the ride, {ship}.'],
+    ['Solid floor! I had nearly forgotten. Mission complete, {ship}.', '{pay} credits have been credited to you. I will tell my friends.'],
+  ],
+  jobDoneRace: [['Mission complete... I do not believe it. You must have bent something, {ship}.', 'Fine. You have been credited {pay} credits. I want a rematch.']],
+  jobDoneSurvey: [
+    ['The readings are in, and they are beautiful. Mission complete, {ship}.', 'You have been credited {pay} credits, and worth every one of them.'],
+  ],
+  jobDoneHard: [
+    ['It is done, then. Mission complete, {ship}. People will sleep better tonight.', 'You have been credited {pay} credits. We will remember this.'],
+    ['Mission complete. That was well flown, {ship}. I was not sure anyone could do it.', '{pay} credits have been credited to you, with our thanks.'],
+  ],
+  jobLate: [
+    ['{ship}, the mission is off. We had an agreement. I will have to find someone else.'],
+    ['Mission failed, {ship}. No pay for this one. I expected better.'],
+  ],
   // --- Other stars
   arrived: [['Welcome to {star}, {ship}. This is {power} space. The main port is {place}.'], ['{ship}, {star} traffic. We saw you come out. {place} will be glad of the company.']],
   misjump: [['{ship}? You are not where anyone expected you. Check your hull, then call {place}.']],

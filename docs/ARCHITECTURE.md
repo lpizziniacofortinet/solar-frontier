@@ -166,7 +166,7 @@ How the design serves them:
 ## The radio
 
 - **`RadioDesk` hears of things from the other desks** (`radio.craft(c, 'dry')`, `radio.docked(place, byHand)`) and turns them into calls. Only the pilot's answers change the flight, through the same commands as the keys.
-- **Calls have a weight.** Chatter gives way to anything, danger cuts in on everything else, and what has waited 25 seconds is dropped. Its clock runs in cabin time, whatever the time setting.
+- **Calls have a weight.** Chatter gives way to anything, danger cuts in on everything else, and small talk that has waited 25 seconds is dropped. Its clock runs in cabin time, whatever the time setting.
 - The same person sits at the same station every time: names and faces follow from the id of the place or the ship. Nothing is saved.
 - The set in the cabin shows the calls while the pilot can see it. Otherwise `InstrumentBand` draws the same picture at the top left, and upright beside the lower console.
 
