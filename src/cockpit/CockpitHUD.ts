@@ -18,10 +18,11 @@ import type { CelestialBody } from '../sim/CelestialBody';
 import { type Vec3, conjugate, length, normalize, rotate, sub } from '../sim/math';
 import { formatDate, formatDistance, formatDuration, formatHeight, formatPlace, formatSpeed, formatWarp } from '../ui/format';
 import { INK } from './config';
-import { type Displays, KEY, type Painter, STRIP, textWidth } from './CockpitScreens';
+import { type Displays, KEY, type RadioDisplays, type Painter, STRIP, textWidth } from './CockpitScreens';
 import { Console, type PageName } from './ConsolePages';
 import { kindOf, title } from './drawing';
 import { schematic } from './plans';
+import { HAIL_KEY, radioTall, radioWide } from './RadioScreen';
 
 const PHASES = { align: 'Turning to course', burn: 'Accelerating', brake: 'Braking', turn: 'Arriving' };
 const MESSAGE_SECONDS = 6;
@@ -35,14 +36,15 @@ export interface Actions { open: (page: PageName) => void; close: () => void; me
 export class CockpitHUD {
   readonly console: Console;
   private messages: { text: string; level: GameEvent['level']; left: number }[] = [];
+  private heard = '';
   private guideDone = 0;
   private guide = '';
   private course: Course | null = null;
-  private readonly due = { fast: 1, slow: 1, page: 1 };
+  private readonly due = { fast: 1, slow: 1, page: 1, radio: 1 };
   /** For screen readers, which cannot see a canvas. */
   private readonly spoken: HTMLElement;
 
-  constructor(private readonly displays: Displays, private readonly sim: Simulation, private readonly on: Actions, consoleParts: ConstructorParameters<typeof Console>[1], spoken: HTMLElement) {
+  constructor(private readonly displays: Displays, private readonly sim: Simulation, private readonly on: Actions, consoleParts: ConstructorParameters<typeof Console>[1], spoken: HTMLElement, private readonly radio: RadioDisplays) {
     this.spoken = spoken;
     this.console = new Console(sim, consoleParts, () => this.message);
   }
@@ -57,13 +59,13 @@ export class CockpitHUD {
   hideGuide(): void { this.guideDone = 100; }
   showGuide(): void { this.guideDone = 0; }
   /** Draw everything again on the next frame, after a press or when the pointer moves to another key. */
-  refresh(): void { this.due.fast = this.due.slow = this.due.page = 1; }
+  refresh(): void { this.due.fast = this.due.slow = this.due.page = this.due.radio = 1; }
 
   update(frame: Snapshot, dt: number, state: { consoleOpen: boolean; steering: boolean; external: boolean }): void {
     const { due, displays } = this;
     for (const m of this.messages) m.left -= dt;
     this.messages = this.messages.filter((m) => m.left > 0);
-    due.fast += dt; due.slow += dt; due.page += dt;
+    due.fast += dt; due.slow += dt; due.page += dt; due.radio += dt;
     if (due.slow > 0.1) {
       const { targetId } = this.sim.state;
       this.course = targetId ? courseTo(targetId, this.sim.state, this.sim.system, this.sim.eph) : null;
@@ -75,6 +77,13 @@ export class CockpitHUD {
       due.slow = 0;
     }
     if (due.fast > 0.05) { displays.centre.paint((p) => this.navigation(p, frame)); due.fast = 0; }
+    if (due.radio > 0.06) {
+      const { radio } = this.sim, { now, beat } = radio, hands = { answer: (i: number) => { radio.answer(i); this.refresh(); }, skip: () => { radio.skip(); this.refresh(); } };
+      // The last words stay on the glass while it folds away.
+      if (now) (state.consoleOpen ? this.radio.tall : this.radio.wide).paint((p) => (state.consoleOpen ? radioTall : radioWide)(p, now, beat, hands));
+      if (now && beat >= 0 && now.text !== this.heard && !now.talking) { this.heard = now.text; this.spoken.textContent = `${now.mine ? 'You' : now.from.name}: ${now.text}`; }
+      due.radio = 0;
+    }
     // The lower console is only half in sight until the pilot leans in.
     const wait = !state.consoleOpen ? 1 : this.console.page === 'map' ? 0.04 : 0.2;
     if (due.page > wait) { displays.console.paint((p) => this.console.paint(p, frame)); due.page = 0; }
@@ -240,7 +249,7 @@ export class CockpitHUD {
     p.box(24, 266, 592, 48, ink);
     p.text(320, 291, help, { size: 20, align: 'center', color: offer || bears ? INK.amber : INK.text, max: 570 });
     const scan = fleet.inspected, d = fleet.demand;
-    p.text(24, 348, d ? `They wait ${Math.ceil(d.left)} s for ${d.tonnes} t` : scan ? `Police check ${Math.floor(scan.progress * 100)}%` : state.scan ? `Scanning ${Math.floor(state.scan.progress * 100)}%` : fleet.snared ? 'Snared: no boost or cruise' : 'T picks another target', { size: 21, color: d || fleet.snared ? INK.red : INK.quiet });
+    p.text(24, 348, d ? `They wait ${Math.ceil(d.left)} s for ${d.tonnes} t` : scan ? `Police check ${Math.floor(scan.progress * 100)}%` : state.scan ? `Scanning ${Math.floor(state.scan.progress * 100)}%` : fleet.snared ? 'Snared: no boost or cruise' : `T picks another target, ${HAIL_KEY} calls it`, { size: 21, color: d || fleet.snared ? INK.red : INK.quiet });
   }
 
   /** The asteroid that was picked out, and the work on it. */

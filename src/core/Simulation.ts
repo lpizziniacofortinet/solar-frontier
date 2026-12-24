@@ -36,6 +36,7 @@ import { FleetDesk } from './FleetDesk';
 import { JumpDesk } from './JumpDesk';
 import { JobDesk } from './JobDesk';
 import { MinerDesk } from './MinerDesk';
+import { RadioDesk } from './RadioDesk';
 import { SurveyDesk } from './SurveyDesk';
 import { TradeDesk } from './TradeDesk';
 
@@ -88,11 +89,14 @@ export class Simulation {
   readonly miner = new MinerDesk(this);
   readonly fleet = new FleetDesk(this);
   readonly drive = new JumpDesk(this);
+  readonly radio = new RadioDesk(this);
   /** Controls after the station and the edge of the system have had their say. */
   private applied: ControlInput = neutralControls();
   /** Messages for the interface, which empties the list as it shows them. */
   events: GameEvent[] = [];
 
+  /** The last few metres to this berth were flown by the pilot. */
+  private handFlown = false;
   private previous: { time: number; position: Vec3; attitude: Quat; refId: string };
 
   constructor(saved?: GameState) {
@@ -146,16 +150,19 @@ export class Simulation {
   /** Begin a new game in place. */
   reset(): void {
     this.fleet.clear();
+    this.radio.clear();
     this.state = this.newState();
     this.eph = this.system.ephemeris(this.state.time);
     this.previous = this.capture();
     this.events = [];
+    this.radio.welcome();
   }
 
   /** Carry on with another saved flight. Returns false, and changes nothing, when it cannot be flown. */
   load(saved: GameState): boolean {
     if (!this.sanitize(saved)) return false;
     this.fleet.clear();
+    this.radio.clear();
     this.state = saved;
     this.eph = this.system.ephemeris(saved.time);
     this.previous = this.capture();
@@ -184,6 +191,7 @@ export class Simulation {
   travel(starId: string): void {
     const { state } = this;
     this.fleet.clear();
+    this.radio.clear();
     this.miner.select(null);
     state.gone = {};
     state.targetId = state.autopilot = state.scan = state.clearance = state.docking = null;
@@ -312,9 +320,11 @@ export class Simulation {
     const place = this.placeInRange;
     if (place && state.clearance !== place) {
       const { name } = system.get(place);
+      if (length(this.drift) > 3) this.radio.station(place, 'fast');
       if (length(this.drift) > 3) return this.say(`${name}: request refused, slow down first (X)`, 'warn');
       if (state.autopilot) state.autopilot = null;
       state.clearance = place;
+      this.radio.station(place, 'cleared');
       return this.say(`${name}: cleared to ${system.get(place).kind === 'port' ? 'land' : 'dock'}. Fly in by hand, or press F for the computer.`, 'good');
     }
     this.useComputer();
@@ -335,6 +345,7 @@ export class Simulation {
     state.cruise = state.stopping = state.circling = false;
     state.scan = null;
     state.docking = { stationId: ref.id, phase: 'gate', thenAutopilot: false };
+    this.radio.station(ref.id, 'computer');
     this.say(`${ref.name}: docking approved, hands off the controls`, 'good');
   }
 
@@ -373,11 +384,13 @@ export class Simulation {
     const a = this.approach;
     if (!a || a.distance > clearanceRange(system.get(id)) * 1.3) {
       state.clearance = null;
+      this.radio.station(id, 'lapsed');
       return this.say(`${system.get(id).name}: clearance withdrawn, you have left the approach`);
     }
     if (a.distance > FINE_RANGE || !caught(a)) return;
     state.stopping = state.cruise = false;
     state.career.byHand++;
+    this.handFlown = true;
     if (a.port) return this.touchDown(id);
     // The clamps draw the ship in over the last few metres.
     state.docking = { stationId: id, phase: 'final', thenAutopilot: false };
@@ -441,6 +454,7 @@ export class Simulation {
     state.assist = true;
     state.scan = null;
     state.docking = { stationId: portId ?? body.id, site, phase: 'gate', thenAutopilot: false };
+    if (portId) this.radio.station(portId, 'computer');
     this.say(portId ? `${system.get(portId).name}: landing approved, hands off the controls` : `Landing ${rig ? 'beside your rig ' : ''}on ${called(body)}, hands off the controls`, 'good');
   }
 
@@ -455,10 +469,12 @@ export class Simulation {
     const { state, system } = this;
     state.clearance = null;
     if (state.landed) {
+      if (state.docked) this.radio.station(state.docked, 'launched');
       state.docking = this.takeOff();
       state.docked = state.landed = null;
       return this.say(`Taking off from ${system.get(state.docking.stationId).name}`);
     }
+    this.radio.station(state.docked!, 'launched');
     state.docking = { stationId: state.docked!, phase: 'launch', thenAutopilot: false };
     state.docked = null;
     this.say(`Leaving ${system.get(state.docking.stationId).name}`);
@@ -506,6 +522,7 @@ export class Simulation {
 
   tick(): void {
     const { state } = this;
+    this.radio.step(TICK);
     if (this.drive.step(TICK)) { this.previous = this.capture(); return; }
     // Coming out at another star, there is nothing to blend with.
     if (state.jump?.phase === 'tunnel') { this.previous = this.capture(); return; }
@@ -789,6 +806,8 @@ export class Simulation {
     state.warp.requested = 1;
     state.guide.docked = true;
     this.say(`Docked at ${station.name}`, 'good');
+    this.radio.docked(stationId, this.handFlown);
+    this.handFlown = false;
     this.jobs.settle(stationId);
   }
 
@@ -814,6 +833,8 @@ export class Simulation {
     if (portId) {
       state.guide.docked = true;
       this.say(`Landed at ${system.get(portId).name}`, 'good');
+      this.radio.docked(portId, this.handFlown);
+      this.handFlown = false;
       return this.jobs.settle(portId);
     }
     this.say(`Landed on ${called(body)}. Press F to take off.`, 'good');

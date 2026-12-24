@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { SPACECRAFT, type ShipState, specOf } from '../sim/Spacecraft';
 import { LOOK, TRIM } from './config';
 import type { CabinLight, SunPatch } from './CabinLight';
-import { buildCockpit } from './CockpitGeometry';
+import { buildCockpit, radioFrame, radioSet } from './CockpitGeometry';
 import { type CabinUniforms, CockpitMaterials } from './CockpitMaterials';
-import { type Display, type Displays, type Spot, createDisplays } from './CockpitScreens';
+import { type Display, type Displays, type RadioDisplays, type Spot, createDisplays, createRadio } from './CockpitScreens';
 
 /** What shines into the cabin. Directions are in the world's axes, colours are linear light. */
 export interface Surroundings {
@@ -20,6 +20,11 @@ export interface Hit { display: Display; spot: Spot }
 export class Cockpit {
   readonly group = new THREE.Group();
   readonly displays: Displays = createDisplays();
+  readonly radio: RadioDisplays = createRadio();
+  private readonly set: ReturnType<typeof radioSet>;
+  private readonly radioFace: THREE.Mesh;
+  /** 0 when the radio hangs in sight, 1 when it is folded away. */
+  private folded = 1;
   private readonly surfaces: THREE.Mesh[] = [];
   private readonly throttle: THREE.Group;
   private readonly stick: THREE.Group;
@@ -64,6 +69,12 @@ export class Cockpit {
       this.group.add(mesh);
       if (name !== 'keys') { const pane = new THREE.Mesh(parts.screens[name], cover); pane.renderOrder = 2; this.group.add(pane); }
     }
+    this.set = radioSet(materials);
+    this.radioFace = new THREE.Mesh(this.set.screen, materials.screen(this.radio.wide.texture));
+    const pane = new THREE.Mesh(this.set.screen, cover);
+    pane.renderOrder = 2;
+    this.set.group.add(this.radioFace, pane);
+    this.group.add(this.set.group);
     this.mapPane = new THREE.Mesh(parts.screens.console, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.CustomBlending,
       // Drawn where the page left its canvas empty.
       blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthWrite: false, depthFunc: THREE.LessEqualDepth }));
@@ -74,6 +85,17 @@ export class Cockpit {
     this.screenLight.position.set(0, 0.12, -0.3);
     this.lampLight.position.set(0, 0.4, -0.3);
   }
+
+  /** Fold the radio down while somebody is on the line. */
+  answer(calling: boolean, dt: number): void {
+    const to = calling ? 0 : 1;
+    if (this.folded === to) return;
+    this.folded += (to - this.folded) * (1 - Math.exp(-dt * (calling ? 9 : 5)));
+    if (Math.abs(this.folded - to) < 0.002) this.folded = to;
+    this.set.fold(this.folded);
+  }
+  /** The middle of the radio, in the cabin's own axes. */
+  readonly radioAt = new THREE.Vector3().setFromMatrixPosition(radioFrame());
 
   /** Move the throttle and the stick with what the ship is really doing. */
   update(ship: ShipState, dt: number): void {
@@ -109,6 +131,10 @@ export class Cockpit {
   /** What the ray through a point of the view (-1 to 1 on each axis) touches. */
   pick(camera: THREE.Camera, x: number, y: number): Hit | null {
     this.ray.setFromCamera(new THREE.Vector2(x, y), camera);
+    if (this.folded < 0.3) {
+      const [on] = this.ray.intersectObject(this.radioFace, false), spot = on?.uv && this.radio.wide.at(on.uv.x, on.uv.y);
+      if (spot) return { display: this.radio.wide, spot };
+    }
     const [first] = this.ray.intersectObjects(this.surfaces, false);
     if (!first?.uv) return null;
     const display = this.displays[first.object.name as keyof Displays];

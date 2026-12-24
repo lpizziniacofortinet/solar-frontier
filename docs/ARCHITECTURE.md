@@ -20,7 +20,7 @@ The brief's module names, and where each one lives:
 | Renderer | `render/Renderer.ts`, with `BodyView`, `PlanetBaker`, `SkyView`, `OrbitLines`, `ShipView`, `CameraRig`, `MapView`; `grain`, `plating` and `RockView` for surfaces |
 | SolarSystem, CelestialBody, OrbitalMechanics | `sim/` |
 | Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts`, air and heat in `sim/Atmosphere.ts` |
-| TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, JumpDesk | `core/`, each a part of `Simulation` |
+| TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, JumpDesk, RadioDesk | `core/`, each a part of `Simulation` |
 | Ships | figures in `data/ships.ts`, looks in `render/ships/`, outlines for the displays in `cockpit/plans.ts` |
 | CabinLight, CockpitGeometry, CockpitMaterials, CockpitScreens, CockpitHUD, CockpitCamera | `cockpit/`, put together in `Cockpit.ts` |
 | Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
@@ -35,6 +35,7 @@ The brief's module names, and where each one lives:
 | Mining | `sim/Asteroids.ts`, `sim/Rigs.ts`, `data/deposits.ts`, `core/MinerDesk.ts`, `render/AsteroidView.ts`, `render/WorkView.ts` |
 | Other ships, fights, the law | `sim/Traffic.ts` (timetable), `sim/Pilots.ts` (how they fly and aim), `core/FleetDesk.ts` (meetings, weapons, police), `data/weapons.ts`, `render/CraftView.ts` |
 | Other stars | `data/catalogue.ts` (the stars), `sim/Sector.ts` (makes up their systems), `sim/Route.ts`, `core/JumpDesk.ts`, `render/Worlds.ts`, `render/TunnelView.ts`, star chart in `render/MapView.ts` |
+| People on the radio | `data/voices.ts` (their words), `core/RadioDesk.ts` (who calls, and answers), `cockpit/RadioScreen.ts`, `cockpit/faces.ts`; the set that folds down is `radioSet` in `cockpit/CockpitGeometry.ts` |
 | Pilot's record | `sim/Career.ts`, `cockpit/pages/PilotPage.ts` |
 | Missions | `sim/Missions.ts` (job boards), `cockpit/pages/MissionsPage.ts`, `ui/missionText.ts` |
 
@@ -65,7 +66,7 @@ Engine.advance
 | Draw calls | under 110 a frame in space, about 125 at a port and 140 beside a station, more with several ships close by |
 | Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
 | Texture memory | under 200 MB with the glow on at 1920×1080 |
-| Download | under 450 kB compressed, with no image files |
+| Download | under 600 kB compressed, of which the twelve faces are about 150 kB. They are the only pictures |
 
 How the design serves them:
 
@@ -161,6 +162,13 @@ How the design serves them:
 - **`JumpDesk` runs a jump**: clear, align, charge, tunnel. The system changes when the tunnel begins, and the view uses the time inside to paint the new worlds, one a frame.
   `ready` holds the ship in the tunnel until they are done. A save from another star shows the tunnel while it loads.
 - **`Worlds` holds all that is drawn of one system**, and is thrown away after the next jump. Made-up worlds are painted by the styles from 20 up in `PlanetBaker.ts`, by kind, colours and seed.
+
+## The radio
+
+- **`RadioDesk` hears of things from the other desks** (`radio.craft(c, 'dry')`, `radio.docked(place, byHand)`) and turns them into calls. Only the pilot's answers change the flight, through the same commands as the keys.
+- **Calls have a weight.** Chatter gives way to anything, danger cuts in on everything else, and what has waited 25 seconds is dropped. Its clock runs in cabin time, whatever the time setting.
+- The same person sits at the same station every time: names and faces follow from the id of the place or the ship. Nothing is saved.
+- The set in the cabin shows the calls while the pilot can see it. Otherwise `InstrumentBand` draws the same picture at the top left, and upright beside the lower console.
 
 ## Ships
 

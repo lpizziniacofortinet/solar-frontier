@@ -13,7 +13,7 @@ const CONTROLS: [string, [string, string][]][] = [
   ]],
   ['Travelling', [
     ['T', 'Target the ship, rock or world ahead'], ['P', 'Autopilot, or the jump to a star chosen on the map'],
-    ['F', 'Clearance; again for the computer; take off'], ['R', 'Scan a world, a rock or a ship'], ['B', 'Mining laser, rig; help or pay another ship'], ['G', 'Enter, leave orbit'], ['J', 'Cruise towards the nose, or up to a targeted ship'], ['.  ,', 'Time faster, slower'],
+    ['F', 'Clearance; again for the computer; take off'], ['R', 'Scan a world, a rock or a ship'], ['B', 'Mining laser, rig; help or pay another ship'], ['0', 'Call the targeted ship, or the nearest station'], ['8  9', 'Answer on the radio'], ['G', 'Enter, leave orbit'], ['J', 'Cruise towards the nose, or up to a targeted ship'], ['.  ,', 'Time faster, slower'],
   ]],
   ['Weapons', [
     ['Space', 'Fire the lasers'], ['Enter', 'Launch a missile at the target'], ['T', 'Target: attackers come first'],
@@ -101,6 +101,7 @@ export class Menu {
     toggle('Mouse steers in the cockpit, right button looks', () => settings.mouseSteers, (v) => { settings.mouseSteers = v; });
     toggle('Invert mouse pitch when steering', () => settings.invertY, (v) => { settings.invertY = v; });
     toggle('Pirates and distress calls between stations', () => settings.pirates, (v) => { settings.pirates = v; });
+    toggle('People on the radio', () => settings.radio, (v) => { settings.radio = v; });
     toggle('Glow and soft highlights (turn off on a slow computer)', () => settings.effects, (v) => { settings.effects = v; });
     slider(options, 'Mouse sensitivity', [0.3, 2.5, 0.1], settings.sensitivity, (v) => { settings.sensitivity = v; saveSettings(settings); });
     showSide();

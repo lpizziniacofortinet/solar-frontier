@@ -30,6 +30,7 @@ export class JobDesk extends Desk {
     state.guide.job = true;
     if (m.kind !== 'collection') this.sim.goTo(nextStop(m));
     this.say('Job accepted', 'good');
+    this.sim.radio.job(state.missions.active.find((a) => a.id === id)!, 'taken');
   }
 
   abandon(id: string): void {
@@ -52,6 +53,7 @@ export class JobDesk extends Desk {
     missions.active = missions.active.filter((j) => j !== m);
     missions.record = [{ kind: m.kind, from: m.from, to: m.to, reward: success ? m.reward : 0, time: state.time, success }, ...missions.record].slice(0, 20);
     state.reputation = Math.min(100, Math.max(0, state.reputation + (success ? m.honour : -4)));
+    this.sim.radio.job(m, success ? 'done' : 'failed');
     if (!success) return this.say(`Job for ${this.system.get(m.from).name} ${why}`, 'warn');
     missions.completed++;
     state.career.wages += m.reward;

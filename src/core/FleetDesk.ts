@@ -15,6 +15,7 @@ import { dockingAxis } from '../sim/Stations';
 import { isSolid } from '../sim/Terrain';
 import { type Craft, ROADS, YOU, closingOn, facing, makeCraft, sailingPosition, sailingsAt } from '../sim/Traffic';
 import { Desk } from './Desk';
+import { Weight } from './RadioDesk';
 
 /** One flash of a laser, in the frame that the ships move in. */
 export interface Shot { by: string; from: Vec3; to: Vec3; beam: boolean; foe: boolean; left: number }
@@ -316,6 +317,7 @@ export class FleetDesk extends Desk {
     const { position, velocity } = ship;
     this.bursts.push({ position, velocity, size: c.kind === 'pod' ? 0.03 : 0.12, age: 0, kind: 'ship', on: c.id });
     this.cues.push('boom');
+    this.sim.radio.cut(c.id);
     this.lanes.delete(c.id);
     state.craft = state.craft.filter((o) => o !== c);
     if (/^[tp]\./.test(c.id)) state.gone = Object.fromEntries([...Object.entries(state.gone).slice(-40), [c.id, state.time]]);
@@ -349,6 +351,7 @@ export class FleetDesk extends Desk {
         career.rescued++;
         saved.mood = 'leave'; saved.age = 0;
         this.say(`The ${saved.name} thanks you and sends 600 cr`, 'good');
+        this.sim.radio.craft(saved, 'saved');
       }
       return;
     }
@@ -364,7 +367,7 @@ export class FleetDesk extends Desk {
     if (c.kind === 'pirate' || c.kind === 'pod' || this.isHostile(c)) return true;
     const before = this.strays;
     this.strays += amount;
-    if (before === 0) this.say(`${c.name}: watch your fire!`, 'warn');
+    if (before === 0) { this.say(`${c.name}: watch your fire!`, 'warn'); this.sim.radio.craft(c, 'stray'); }
     if (this.strays < 14) return false;
     if (before < 14) {
       state.law.fine += 800;
@@ -378,6 +381,7 @@ export class FleetDesk extends Desk {
   }
 
   private provoke(c: Craft): void {
+    if (this.demand) this.sim.radio.settled(c, 'refused');
     this.demand = null;
     for (const o of this.state.craft) if (o === c || (o.kind === 'pirate' && o.mood === 'demand')) Object.assign(o, { mood: 'attack', prey: o === c || o.mood === 'demand' ? YOU : o.prey });
   }
@@ -431,7 +435,7 @@ export class FleetDesk extends Desk {
         this.drop(c);
         const job = state.missions.active.find((m) => m.id === c.mission);
         for (const o of state.craft) if (o.mission === c.mission) { o.mood = 'leave'; o.age = 0; }
-        if (job) { this.say(`The ${c.name} is safe in dock`, 'good'); this.sim.jobs.end(job, true); }
+        if (job) { this.say(`The ${c.name} is safe in dock`, 'good'); this.sim.radio.craft(c, 'inPort'); this.sim.jobs.end(job, true); }
         break;
       }
       case 'flee': case 'leave': {
@@ -462,11 +466,11 @@ export class FleetDesk extends Desk {
     if (c.prey !== YOU && !other) return over();
     const prey = other?.ship ?? ship, gap = distance(prey.position, c.ship.position);
     if (c.prey === YOU) {
-      if (gap > 90) { if (pirate) this.say(`${c.name} gives up the chase`, 'good'); return over(); }
+      if (gap > 90) { if (pirate) { this.say(`${c.name} gives up the chase`, 'good'); this.sim.radio.craft(c, 'shaken'); } return over(); }
       if (pirate && isSolid(body.id) && length(ship.position) - body.radius < 4) { this.say(`${c.name} will not follow you down`, 'good'); return over(); }
       if (!pirate && !state.law.wanted) return over();
     }
-    if (pirate && c.ship.hull < 25 && !c.mission) { c.mood = 'flee'; c.age = 0; return this.say(`${c.name} breaks off`, 'good'); }
+    if (pirate && c.ship.hull < 25 && !c.mission) { c.mood = 'flee'; c.age = 0; if (c.prey === YOU) this.sim.radio.craft(c, 'flees'); return this.say(`${c.name} breaks off`, 'good'); }
     c.reload -= dt;
     const bears = press(c, prey, dt, this.chance);
     if (pirate && c.prey === YOU && gap < 6 && (state.autopilot || state.cruise || this.sim.input.boost)) this.snag += dt / Math.max(1, this.hostiles.length);
@@ -514,7 +518,7 @@ export class FleetDesk extends Desk {
       this.demand.left -= dt;
       const waiting = state.craft.some((c) => c.mood === 'demand');
       if (!waiting) this.demand = null;
-      else if (this.demand.left <= 0) { this.demand = null; this.say('"Time is up."', 'warn'); }
+      else if (this.demand.left <= 0) { this.demand = null; this.say('"Time is up."', 'warn'); this.sim.radio.settled(state.craft.find((c) => c.mood === 'demand'), 'timeUp'); }
     }
     const place = foes.length ? this.nearPlace(45) : null;
     this.help = place ? this.help + dt : 0;
@@ -523,6 +527,7 @@ export class FleetDesk extends Desk {
     if (!patrols.length) patrols.push(this.bring(makeCraft(`p.${place.id}.9`, 'patrol', 'sentinel'), 14));
     patrols.forEach((c, i) => this.wake(c, 'attack', foes[i % foes.length].id));
     this.say(`${patrols[0].name}: we see them. Hold on.`, 'good');
+    this.sim.radio.craft(patrols[0], 'patrol');
   }
 
   private nearPlace(within: number): CelestialBody | null {
@@ -576,6 +581,7 @@ export class FleetDesk extends Desk {
     state.contact = lead.id;
     this.cues.push('raiders');
     this.say(`${lead.name}: "Drop ${this.demand.tonnes} t of cargo and fly on." Press B to drop it, or run for it.`, 'warn');
+    this.sim.radio.demand(lead, this.demand.tonnes);
   }
 
   distress(dry: boolean): void {
@@ -587,6 +593,7 @@ export class FleetDesk extends Desk {
     state.warp.requested = 1;
     this.cues.push('raiders');
     this.say(`Distress call: the ${c.name} is ${dry ? 'out of fuel' : 'under attack'}, ${Math.round(gap)} km off. Point at it and press J to help.`, 'warn');
+    this.sim.radio.craft(c, dry ? 'dry' : 'attacked');
   }
 
   /** The parts of a job that happen out there. */
@@ -607,6 +614,7 @@ export class FleetDesk extends Desk {
       }
       state.contact = c.id;
       this.cues.push('raiders');
+      this.sim.radio.craft(c, 'convoy');
       return this.say(`The ${c.name} is 26 km out, with company. See it in to ${system.get(m.to).name}.`, 'warn');
     }
     if (m.progress >= m.stops.length || !near(m.stops[0])) return;
@@ -616,11 +624,13 @@ export class FleetDesk extends Desk {
       if (specId !== c.ship.specId) c.ship.specId = specId;
       state.contact = c.id;
       this.cues.push('raiders');
+      this.sim.radio.craft(c, 'hunted');
       return this.say(`There is the ${name}, and it has seen you`, 'warn');
     }
     const wreck = this.bring(makeCraft(`m.${m.id}`, 'wreck', m.quarry!.ship, { name: m.quarry!.name, mood: 'adrift', mission: m.id }), 70 + 50 * this.chance());
     if (m.quarry!.tough) this.bring(this.rogue(`m.${m.id}.r`, 0, { mission: m.id }), 40);
     state.contact = wreck.id;
+    this.sim.radio.craft(wreck, 'beacon');
     this.say(`Beacon of the ${wreck.name}, ${Math.round(this.gap(wreck))} km off. Point at it and press J.`, 'good');
   }
 
@@ -648,11 +658,13 @@ export class FleetDesk extends Desk {
       }
       this.say(`${this.demand.name}: "A pleasure." You dropped ${this.demand.tonnes - left} t.`);
       this.demand = null;
-      for (const o of state.craft) if (o.mood === 'demand') { o.mood = 'leave'; o.age = 0; }
+      this.sim.radio.settled(state.craft.find((o) => o.mood === 'demand'), 'paid');
+      this.letGo();
       return true;
     }
     if (c!.kind === 'wreck') {
       const job = state.missions.active.find((m) => m.id === c!.mission);
+      this.sim.radio.craft(c!, 'aboard');
       this.drop(c!);
       if (job) { job.progress++; state.career.rescued++; this.say(`Survivors on board. Take them to ${this.system.get(job.to).name}.`, 'good'); }
       return true;
@@ -664,7 +676,24 @@ export class FleetDesk extends Desk {
     state.career.rescued++;
     c!.mood = 'leave'; c!.age = 0;
     this.say(`The ${c!.name} is under way again, and pays ${money(pay)}`, 'good');
+    this.sim.radio.craft(c!, 'fuelled', { pay: money(pay).replace(' cr', '') });
     return true;
+  }
+
+  private letGo(): void { for (const o of this.state.craft) if (o.mood === 'demand') { o.mood = 'leave'; o.age = 0; } }
+
+  /** Chance that pirates believe in police that are not there. They know who has fought before. */
+  get nerve(): number { return Math.min(0.65, 0.25 + this.state.career.fought / 500 + (this.nearPlace(400) ? 0.15 : 0)); }
+
+  /** Try to talk pirates out of it. If they do not believe it, they attack. */
+  bluff(): void {
+    const lead = this.state.craft.find((o) => o.mood === 'demand');
+    if (!this.demand || !lead) return;
+    const works = this.chance() < this.nerve;
+    this.demand = null;
+    this.sim.radio.settled(lead, works ? 'bluffed' : 'called');
+    this.say(works ? `${lead.name} believes you, and leaves` : `${lead.name} does not believe a word`, works ? 'good' : 'warn');
+    if (works) this.letGo(); else this.provoke(lead);
   }
 
   // --- The law ---------------------------------------------------------------
@@ -679,6 +708,7 @@ export class FleetDesk extends Desk {
     if (state.law.wanted > 0 && near.mood !== 'attack' && this.gap(near) < 14 && !state.docking) {
       this.inspected = null;
       this.wake(near, 'attack', YOU);
+      this.sim.radio.craft(near, 'wanted', {}, Weight.Danger);
       return this.say(`${near.name}: you are wanted for ${money(state.law.wanted)}. Heave to!`, 'warn');
     }
     const place = this.nearPlace(12), scan = this.inspected;
@@ -690,6 +720,7 @@ export class FleetDesk extends Desk {
       if (scan.progress < 1) return;
       this.inspected = null;
       const found = this.contraband(place.id);
+      if (!found.length) this.sim.radio.craft(c, 'clean');
       if (!found.length) return this.say(`${c.name}: all in order. Safe flying.`, 'good');
       let value = 0;
       for (const id of found) { value += commodity(id).price * state.cargo[id].tonnes; delete state.cargo[id]; }
@@ -697,6 +728,7 @@ export class FleetDesk extends Desk {
       state.law.fine += fine;
       state.law.since ||= state.time;
       state.reputation = Math.max(0, state.reputation - 6);
+      this.sim.radio.craft(c, 'seized', { fine: money(fine).replace(' cr', '') });
       return this.say(`${c.name}: contraband. It is seized, and the fine is ${money(fine)}.`, 'warn');
     }
     if (!place || state.clearance !== place.id || near.mood !== 'lane') return;
@@ -706,6 +738,7 @@ export class FleetDesk extends Desk {
     if (hash(`law.${visit}`) > (this.contraband(place.id).length ? 0.6 : 0.14)) return;
     this.inspected = { by: near.id, progress: 0 };
     this.wake(near, 'inspect', YOU);
+    this.sim.radio.craft(near, 'check');
     this.say(`${near.name}: routine check of your hold. Carry on, we will come alongside.`, 'warn');
   }
 

@@ -195,6 +195,18 @@ as at home. **Some systems have nobody in them, and no fuel.** If you are stuck 
 
 Goods differ more in price between stars than within a system, and the last line of each job board leads to another star.
 
+## People on the radio
+
+Now and then a screen folds down at the top left, and somebody calls: the tower of a station, the dockers when you berth, police, traders passing by, pirates
+who want a share of your cargo, crews in trouble, and whoever gave you a job. Near a station you also overhear others.
+
+- **8** and **9** give the answers on the screen. A press on the screen itself skips to the next line.
+- **0** calls the ship that you targeted with **T**, or the nearest station. Ask what sells well: the prices they name are true, and one more press sets the course.
+- Pirates can be paid with **8** or **B**. With **9** you claim that the police are behind you. They believe it more often close to a station and from a pilot who has fought before; if they do not,
+  they attack.
+
+*People on the radio*, on the help page, switches it all off. Everything that matters is still written on the middle screen.
+
 ## Landing and low flight
 
 Ports stand on Earth, the Moon, Mars, Mercury, Ceres, Europa, Callisto and Titan, with the same market, jobs and shipyard as
@@ -269,6 +281,8 @@ right arrows set the tonnes, **B** buys and **N** sells.
 | C / V | Cockpit / outside view. Pressed again, look straight ahead |
 | Mouse, right drag, wheel | Outside: steer, look round the ship, zoom |
 | L / O | Body labels / orbit lines |
+| 0 | Call the targeted ship, or the nearest station |
+| 8 / 9 | Answer on the radio |
 | N | Sound on / off (on the Trade page it sells) |
 | H or Esc | Help, settings and pause |
 
@@ -290,7 +304,7 @@ The help page also has three places to put a flight aside, and can write one to 
 
 ```
 src/
-  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, JumpDesk, GameState, SaveSystem
+  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, JumpDesk, RadioDesk, GameState, SaveSystem
   sim/     OrbitalMechanics, SolarSystem, CelestialBody, Spacecraft, FlightPhysics,
            Navigation, Atmosphere, TimeControl, Stations, Economy, Inventory, Missions,
            Approach, Asteroids, Rigs, Career, Traffic, Pilots, Sector, Route. No Three.js and no DOM in here.
@@ -319,8 +333,10 @@ To add a station or a tradable good, add it to `src/data/stations.ts` or `src/da
 
 To add a star, add a line to `src/data/catalogue.ts`. Its planets and stations follow from its name, its light and who lives there.
 
+To change what people say on the radio, edit `src/data/voices.ts`. To change their faces, replace the pictures in `images/characters` and run `python3 scripts/make-faces.py`.
+
 ## Credits
 
 Orbital elements: NASA JPL approximate positions of the planets. Coastlines:
 [Natural Earth](https://www.naturalearthdata.com) (public domain). Typeface: B612 Mono
-(SIL Open Font License). Everything else is generated in code when the game starts.
+(SIL Open Font License). Faces on the radio: cut from the pictures in `images/characters`. Everything else is generated in code when the game starts.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { INK } from './config';
+import { faceOf } from './faces';
 
 export const FONT = '"B612 Mono", ui-monospace, Menlo, Consolas, monospace';
 /** Width of a character as a share of the type size. Set once the font has loaded. */
@@ -45,6 +46,9 @@ export class Painter {
   unclip(): void { this.ops.push(['unclip']); }
   /** Make an area see-through, for the map behind the glass. */
   hole(x: number, y: number, w: number, h: number): void { this.ops.push(['hole', x, y, w, h]); }
+
+  /** A picture of somebody. Until it has loaded, its place stays dark. */
+  image(name: string, x: number, y: number, w: number, h: number, light = 1): void { this.ops.push(['image', name, x, y, w, h, light, !!faceOf(name)]); }
 
   /** One line, centred on `y`. Text longer than `max` ends in dots. */
   text(x: number, y: number, text: string, { size = 17, color = INK.text, align = 'left', bold = false, max = 0 }: TextStyle = {}): void {
@@ -175,6 +179,12 @@ export class Display {
           c.textAlign = a[5]; c.fillStyle = a[4];
           c.fillText(a[2], a[0], a[1] + a[3] * 0.06);
           break;
+        case 'image': {
+          const face = faceOf(a[0]);
+          c.fillStyle = '#0a1b20'; c.fillRect(a[1], a[2], a[3], a[4]);
+          if (face) { c.globalAlpha = a[5]; c.drawImage(face, a[1], a[2], a[3], a[4]); c.globalAlpha = 1; }
+          break;
+        }
         case 'clip': c.save(); c.beginPath(); c.rect(a[0], a[1], a[2], a[3]); c.clip(); break;
         case 'unclip': c.restore(); break;
         case 'hole': c.clearRect(a[0], a[1], a[2], a[3]); break;
@@ -192,6 +202,9 @@ export const createDisplays = () => ({
   keys: new Display('keys', 1536, 44, 1.33, false),
   console: new Display('console', 1280, 800, 1.25),
 });
+/** The radio, lying and upright. */
+export const createRadio = () => ({ wide: new Display('radio', 640, 290, 1.6), tall: new Display('radioTall', 300, 640, 1.6) });
+export type RadioDisplays = ReturnType<typeof createRadio>;
 export type Displays = ReturnType<typeof createDisplays>;
 /** Where the strip is divided between the three panels. */
 export const STRIP = [0, 512, 1152, 1664];

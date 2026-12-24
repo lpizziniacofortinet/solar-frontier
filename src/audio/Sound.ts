@@ -41,6 +41,7 @@ export class Sound {
   private creakAt = 0;
   private lastTurn: [number, number, number] = [0, 0, 0];
   private burst = 0;
+  private nextSyllable = 0;
 
   constructor(private readonly settings: Settings) {}
 
@@ -252,6 +253,33 @@ export class Sound {
     source.connect(filter); filter.connect(this.fade(level, at, seconds));
     source.start(at, Math.random() * (LOOP - 1)); source.stop(at + seconds + 0.02);
   }
+  /** A radio channel opens, or closes. */
+  squelch(open: boolean): void {
+    this.rush(1900, open ? 0.16 : 0.12, open ? 0.12 : 0.07);
+    if (open) { this.note(1320, 0.1, 0.05, 0.035, 'triangle'); this.note(1760, 0.17, 0.07, 0.035, 'triangle'); } else this.note(990, 0.04, 0.06, 0.03, 'triangle');
+  }
+
+  /** A voice too faint to make out, one syllable at a time. Call while somebody talks. */
+  speak(face: string): void {
+    if (!this.ctx || !this.awake) return;
+    const now = this.ctx.currentTime;
+    if (now < this.nextSyllable) return;
+    const high = face.endsWith('a'), seconds = 0.07 + Math.random() * 0.09, at = now + 0.01;
+    // A short breath now and then.
+    this.nextSyllable = now + seconds + (Math.random() < 0.14 ? 0.22 : 0.02);
+    const voice = this.ctx.createOscillator(), pitch = (high ? 205 : 112) * (0.88 + Math.random() * 0.3), out = this.fade(0.075, at, seconds);
+    voice.type = 'sawtooth';
+    voice.frequency.setValueAtTime(pitch, at);
+    voice.frequency.linearRampToValueAtTime(pitch * (0.9 + Math.random() * 0.14), at + seconds);
+    // Two resonances make a vowel; a radio lets little else through.
+    for (const [low, span] of [[420, 420], [1100, 1100]]) {
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass'; f.frequency.value = (low + Math.random() * span) * (high ? 1.15 : 1); f.Q.value = 5;
+      voice.connect(f); f.connect(out);
+    }
+    voice.start(at); voice.stop(at + seconds + 0.03);
+  }
+
   /** Metal that gives a little. */
   private creak(level: number): void {
     if (!this.ctx || !this.awake) return;

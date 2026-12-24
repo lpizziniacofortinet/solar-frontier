@@ -40,6 +40,8 @@ const METRE = 0.001;
 
 /** What the frame shows besides the state of the game. */
 export interface ViewOptions {
+  /** Somebody is on the radio, and whether the title page is open. */
+  radio: boolean; menu: boolean;
   labels: boolean;
   /** Mouse steering, drawn as a dot, while it is in use. */
   stick: { x: number; y: number } | null;
@@ -143,7 +145,7 @@ export class Renderer {
     this.cockpit = new Cockpit(gl);
     this.cockpit.mapPane.material.map = this.mapPicture.texture;
     this.sights = new SightView(system);
-    this.band = new InstrumentBand(this.cockpit.displays);
+    this.band = new InstrumentBand(this.cockpit.displays, this.cockpit.radio);
     this.retroMount.add(...this.retroGlow);
     this.outside.add(this.dust.mesh, this.retroMount, this.entry.window);
 
@@ -304,7 +306,8 @@ export class Renderer {
     }
     if (ready) this.sights.update(state, work.rock, work.fleet, frame, (d) => this.project(d), camera.fov, this.goalOf(work.drive),
       { labels: view.labels, external, stick: view.stick, bottom: external ? this.band.top - 8 : this.height });
-    this.band.update(external && view.band, view.aiming, view.over);
+    this.cockpit.answer(view.radio, dt);
+    this.band.update(external && view.band, view.aiming, view.over, !view.radio || view.menu ? null : rig.head.leaning ? 'tall' : external || !this.radioInSight ? 'wide' : null, dt);
 
     this.gl.info.autoReset = false;
     this.gl.info.reset();
@@ -332,6 +335,14 @@ export class Renderer {
     this.gl.render(this.band.scene, this.band.camera);
   }
 
+  /** Whether the pilot can see the radio in the cabin from here. */
+  private get radioInSight(): boolean {
+    const at = this.cockpit.radioAt.clone().applyQuaternion(this.cockpit.group.quaternion).add(this.cockpit.group.position), { camera } = this.rig;
+    camera.updateMatrixWorld();
+    at.project(camera);
+    return Math.abs(at.x) < 0.9 && Math.abs(at.y) < 0.95 && at.z < 1;
+  }
+
   private goalOf(drive: JumpDesk): { name: string; way: Vec3 } | null {
     const next = drive.next;
     return next ? { name: `${starNamed(next)!.name}  ${drive.awayFrom(next).toFixed(1)} ly`, way: drive.wayTo(next) } : null;
@@ -354,8 +365,8 @@ export class Renderer {
 
   /** The part of a display under a point of the view, in pixels. */
   pick(x: number, y: number): Hit | null {
-    return this.rig.mode === 'external' ? this.band.pick(x, y)
-      : this.cockpit.pick(this.rig.camera, (x / this.width) * 2 - 1, 1 - (y / this.height) * 2);
+    return this.band.pick(x, y) ?? (this.rig.mode === 'external' ? null
+      : this.cockpit.pick(this.rig.camera, (x / this.width) * 2 - 1, 1 - (y / this.height) * 2));
   }
   onBand(y: number): boolean { return this.rig.mode === 'external' && this.band.covers(y); }
 

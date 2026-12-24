@@ -30,7 +30,7 @@ const ROCK_SIGHT = 170;
 const MAX_TICKS_PER_FRAME = 6;
 
 /** Keys that work a switch, and so click. */
-const KEYS = new Set(['Tab', 'Enter', ...[...'MKIYUCVFRGPJZXTOLB'].map((k) => `Key${k}`), 'Period', 'Comma', 'BracketLeft', 'BracketRight']);
+const KEYS = new Set(['Tab', 'Enter', ...[...'MKIYUCVFRGPJZXTOLB'].map((k) => `Key${k}`), 'Period', 'Comma', 'Digit8', 'Digit9', 'Digit0', 'BracketLeft', 'BracketRight']);
 const PAGE_KEYS = /^(Digit[1-7]|Enter|Escape|Arrow\w+|Key[BN])$/;
 
 /** Connects simulation, renderer and interface, and runs the main loop. */
@@ -78,7 +78,8 @@ export class Engine {
     }, {
       map: renderer.map, close: () => this.open('none'), go: (page) => { if (this.hud.console.page !== page) this.openPage(page); },
       launch: () => { sim.dockOrLaunch(); this.open('none'); },
-    }, spoken);
+    }, spoken, renderer.cockpit.radio);
+    if (!hasSave) sim.radio.welcome();
     if (sim.state.guide.sold && sim.state.guide.upgraded) this.hud.hideGuide();
     this.menu = new Menu(ui, this.settings, hasSave, {
       play: () => { this.started = true; if (sim.state.docked) this.openPage('trade'); else this.open('none'); this.wasDocked = sim.state.docked; },
@@ -125,6 +126,7 @@ export class Engine {
     const dt = Math.min(elapsed, 0.1);
     this.input.pad.armed = this.panel === 'none' && sim.fleet.lasers.length > 0 && sim.fleet.hostiles.length > 0;
     sim.fleet.pirates = this.settings.pirates;
+    sim.radio.on = this.settings.radio;
     this.input.pad.poll();
     const { lookX, lookY } = this.input.pad.motion;
     // Close to a berth the second stick slides the ship instead.
@@ -164,7 +166,7 @@ export class Engine {
     renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null, fleet: sim.fleet, drive: sim.drive }, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],
-      band: this.panel === 'none', aiming: locked && rig.mode === 'cockpit', over: !!this.over,
+      band: this.panel === 'none', menu: this.panel === 'menu', radio: !!sim.radio.now, aiming: locked && rig.mode === 'cockpit', over: !!this.over,
     });
     this.point();
   }
@@ -179,6 +181,9 @@ export class Engine {
       if (warned && !cues.some((c) => typeof c !== 'string' || c === 'lowFuel' || c === 'empty')) sound.alert();
     }
     for (const cue of new Set(sim.fleet.cues.splice(0))) if (!paused) sound.play(cue);
+    for (const cue of sim.radio.cues.splice(0)) if (!paused) sound.squelch(cue === 'open');
+    const now = sim.radio.now;
+    if (now?.talking && sim.radio.beat > 0 && !paused) sound.speak(now.from.face);
     this.heard = paused ? null : scene;
     sound.update(scene, inside, paused, dt);
   }
@@ -276,6 +281,8 @@ export class Engine {
     const digit = /^Digit([1-7])$/.exec(code);
     if (digit) return this.openPage(PAGES[Number(digit[1]) - 1][0]);
     switch (code) {
+      case 'Digit8': case 'Digit9': sim.radio.answer(code === 'Digit8' ? 0 : 1); return;
+      case 'Digit0': return sim.radio.hail();
       case 'Tab': return this.openPage('nav');
       case 'KeyM': return this.openPage('map');
       case 'KeyK': return this.openPage('trade');

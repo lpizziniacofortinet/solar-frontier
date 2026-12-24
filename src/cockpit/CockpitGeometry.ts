@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CONSOLE, GLASS, PANELS, ROWS, SCREENS } from './config';
+import { CONSOLE, GLASS, PANELS, RADIO, ROWS, SCREENS } from './config';
 import { CabinLight, refine } from './CabinLight';
 import { type CockpitMaterials, FLAT, type Finish, LABELS, LABEL_GRID, type Label, dice } from './CockpitMaterials';
 import { KEY, STRIP } from './CockpitScreens';
@@ -695,6 +695,35 @@ function openly(g: THREE.BufferGeometry): void {
   const n = g.attributes.position.count;
   g.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(n).fill(0.85), 1));
   g.setAttribute('outlook', new THREE.BufferAttribute(Float32Array.from({ length: n * 4 }, (_, i) => [0, 0.1, -0.25, 0.2][i % 4]), 4));
+}
+
+export const radioFrame = (): THREE.Matrix4 => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rad(RADIO.tilt), rad(RADIO.turn), 0, 'YXZ')).setPosition(RADIO.x, RADIO.y, RADIO.z);
+
+/** The radio in its place in the cabin, on a hinge along its upper edge. `fold` turns it up under the roof. */
+export function radioSet(materials: CockpitMaterials): { group: THREE.Group; screen: THREE.BufferGeometry; fold: (share: number) => void } {
+  const shop = new Workshop(), frame = radioFrame(), { width: w, height: h } = RADIO, top = h / 2 + 0.02;
+  shop.in(frame, () => {
+    shop.box('panel', [0, 0, -0.018], [w + 0.03, h + 0.03, 0.032], { bevel: 0.008 });
+    for (const s of [-1, 1]) {
+      shop.box('trim', [s * (w / 2 + 0.006), 0, 0.002], [0.012, h + 0.024, 0.016], { bevel: 0.004 });
+      shop.box('trim', [0, s * (h / 2 + 0.006), 0.002], [w + 0.012, 0.012, 0.0155], { bevel: 0.004 });
+      shop.box('steel', [s * w * 0.32, top + 0.006, -0.012], [0.05, 0.022, 0.022], { bevel: 0.004 });
+      shop.box('accent', [s * (w / 2 + 0.02), 0, -0.012], [0.012, h * 0.5, 0.02], { bevel: 0.004 });
+    }
+    shop.rod('steel', [-w * 0.42, top + 0.014, -0.012], [w * 0.42, top + 0.014, -0.012], 0.006, 12);
+  });
+  const parts = shop.meshes(materials), inner = new THREE.Group(), group = new THREE.Group();
+  for (const m of parts) openly(m.geometry);
+  inner.add(...parts);
+  group.add(inner);
+  const hinge = new THREE.Vector3(0, top + 0.014, -0.012).applyMatrix4(frame), axis = new THREE.Vector3().setFromMatrixColumn(frame, 0).normalize();
+  const fold = (share: number) => {
+    // Turning about a point that is not the origin: put the hinge back where it was.
+    group.quaternion.setFromAxisAngle(axis, -share * 1.75);
+    group.position.copy(hinge).sub(hinge.clone().applyQuaternion(group.quaternion));
+  };
+  fold(1);
+  return { group, screen: face(frame, 0, 0, 0.0005, w, h), fold };
 }
 
 /** The lever turns about its foot: forwards is more thrust. */

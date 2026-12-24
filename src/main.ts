@@ -3,6 +3,7 @@ import '@fontsource/b612-mono/latin-400.css';
 import '@fontsource/b612-mono/latin-700.css';
 import './style.css';
 import { loadScreenFont } from './cockpit/CockpitScreens';
+import { loadFaces } from './cockpit/faces';
 import { Engine } from './core/Engine';
 import { el } from './ui/format';
 
@@ -17,6 +18,7 @@ const bar = el('i', '', '', el('div', 'bar', '', loading));
 try {
   // ?textures=1024 halves planet detail for slow graphics hardware.
   const width = Number(params.get('textures')) || 2048;
+  loadFaces();
   await loadScreenFont();
   const engine = await Engine.create(canvas, ui, width, (p, name) => {
     label.textContent = `Drawing ${name}`;

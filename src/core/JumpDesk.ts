@@ -195,6 +195,7 @@ export class JumpDesk extends Desk {
 
   private arrived(wrong = false): void {
     const { state, system } = this, { star } = system;
+    this.sim.radio.arrived(wrong);
     if (state.star === system.id) state.star = null;
     const left = state.star ? this.routeTo(state.star)?.stops.length ?? 0 : 0;
     if (wrong) this.say(`Misjump! You are ${length(state.ship.position) > 20 * AU ? 'far out at' : 'at'} ${star.name}. Hull ${Math.round(state.ship.hull)}%.`, 'warn');
@@ -223,6 +224,7 @@ export class JumpDesk extends Desk {
     state.time += 9 * 3600;
     this.sim.eph = this.system.ephemeris(state.time);
     state.ship.fuel = Math.max(state.ship.fuel, TANKER.fuel);
+    this.sim.radio.tanker();
     this.say(`A tanker came after nine hours. Tank at ${TANKER.fuel}% for ${paid.toLocaleString('en-GB')} cr.`, 'good');
     return true;
   }

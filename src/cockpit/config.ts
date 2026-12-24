@@ -43,6 +43,9 @@ export const ROWS = { strip: [0.143, 0.045], display: [-0.018, 0.268], keys: [-0
 export const SCREENS = { centre: 0.56, side: 0.446 };
 export const CONSOLE = { pitch: -55, distance: 0.72, width: 0.66, height: 0.44, screen: [0.576, 0.36] } as const;
 
+/** The radio folds down from the roof at the top left when somebody calls. Its middle, how far it turns to the pilot in degrees, and its size, 64 to 29. */
+export const RADIO = { x: -0.575, y: 0.283, z: -0.86, turn: 17, tilt: 9, width: 0.44, height: 0.2 };
+
 /** Window corners of the right-hand side, mirrored for the left. */
 export const GLASS = {
   frontLow: [0.95, -0.43, -1.62], frontHigh: [0.68, 0.5, -1.18],
