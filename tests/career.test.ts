@@ -164,11 +164,11 @@ describe('shipyard', () => {
     berthAt(sim, 'meridian');
     sim.trade.buyUpgrade('hold');
     expect(sim.state.ship.upgrades).toEqual({});
-    sim.state.credits = 100_000;
+    sim.state.credits = 300_000;
     sim.state.ship.fuel = 60;
     best(sim);
     const total = UPGRADES.flatMap((u) => u.levels).reduce((n, l) => n + l.price, 0);
-    expect(sim.state.credits).toBe(100_000 - total);
+    expect(sim.state.credits).toBe(300_000 - total);
     expect(specOf(sim.state.ship)).toMatchObject({ cargo: 48, acceleration: 0.34, deltaV: 42000, autoDock: true });
     expect(sim.state.ship.fuel).toBeCloseTo((60 * 24000) / 42000, 5);
     expect(specOf(new Simulation().state.ship).cargo).toBe(20);

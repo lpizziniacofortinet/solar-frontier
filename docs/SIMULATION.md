@@ -5,7 +5,7 @@ compressed kilometres that the game works in.
 
 ## Coordinates
 
-The world frame is centred on the Sun, does not rotate, and is right-handed with **Y up**:
+The world frame is centred on the Sun, or on the star that the ship is at, does not rotate, and is right-handed with **Y up**:
 
 | Axis | Direction |
 | --- | --- |
@@ -198,11 +198,21 @@ Banned goods (`legalAt` in `data/commodities.ts`) cost 1.45 times as much where 
 - A fixed laser hits within 0.8° of the nose. A gimballed one follows a target within 11°.
 - Harm goes to the energy shield first, then to the hull, divided by the ship's hull strength. Guns that reach 100% heat stop until they have cooled.
 - Other pilots hit less often the further away you are and the faster you cross their sights: `0.78 − 0.12 per km − 0.55 per km/s`, never under 6%.
-- Once on each autopilot trip, while braking, chance decides on a meeting: up to 12% for pirates, 32% beyond the asteroid belt, both in proportion to what
+- Once on each autopilot trip, while braking, chance decides on a meeting: up to 12% for pirates, 32% beyond the asteroid belt, times the danger of the system and never over 60%, both in proportion to what
   the cargo is worth up to 8,000 credits. One trip in ten brings a distress call. Neither happens before the fifth docking or landing.
 - Attackers get tougher with the worth of the cargo and the pilot's fights.
 - With clearance at a station, the chance of a police check is 14%, or 60% with banned goods on board. The fine is half their value, at least 400 credits.
 - Time runs at ×1 while anyone attacks or makes a demand.
+
+## Jumps
+
+- Fuel for a jump of `d` light-years with range `r`: `6 + 39 × (d / r)^1.6` percent of the tank. Time that passes: 12 hours a light-year.
+- The drive needs room: 2 radii from the centre of a planet or moon, 4 from that of a star, and 6 km from a station. It charges for 10 seconds with the nose within 1.7° of the star, and a
+  pirate's snare holds the countdown.
+- Chance of a misjump: 1%, plus 0.15% for each percent of hull under 60, plus 3% over 96% of the range, plus 4% with attackers near. It costs 6 to 20% of the hull. Two in five end at another
+  inhabited star within 7 light-years of the goal, the rest 28 AU out.
+- Ships arrive at rest, at about 0.8 of the distance of the main world from its star.
+- Routes have the fewest jumps. Among those, stops where fuel is sold come first, and then the shortest way.
 
 ## Time
 
@@ -215,7 +225,7 @@ uses the highest *safe* one, saying why if that is lower:
 | Parked or docked | ×100,000 |
 | Moving | ×10,000, less when a body is within about 4 real seconds |
 | Autopilot | ×10,000, falling as arrival nears; ×1 while it turns |
-| Docking, launching or scanning | ×1 |
+| Docking, launching, scanning or jumping | ×1 |
 | Landing, over 30 km up | ×10 |
 | Low flight | ×1, or ×10 over 8 km up |
 | Hovering close to the ground | ×1,000 |

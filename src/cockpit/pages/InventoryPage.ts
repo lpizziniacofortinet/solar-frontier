@@ -1,12 +1,12 @@
 import type { Simulation } from '../../core/Simulation';
 import { commodity } from '../../data/commodities';
-import { STATIONS } from '../../data/stations';
 import { SURVEYS } from '../../data/surveys';
 import { apart, MAX_RIGS, RIG_LOAD, RIG_PRICE, RIG_RETURN, bunkerOf, fullIn, storedIn } from '../../sim/Rigs';
 import { conjugate, normalize, rotate } from '../../sim/math';
 import { formatDuration, formatPlace } from '../../ui/format';
 import { listing } from '../../sim/Economy';
 import { berth } from '../../sim/Missions';
+import type { SolarSystem } from '../../sim/SolarSystem';
 import { specOf } from '../../sim/Spacecraft';
 import { KIND_NAMES, headline } from '../../ui/missionText';
 import { AREA, INK } from '../config';
@@ -14,7 +14,8 @@ import type { Painter } from '../CockpitScreens';
 import type { Page } from '../ConsolePages';
 import { arrows, credits, heading, number, row, stepIn } from './widgets';
 
-const WORLDS = Object.keys(SURVEYS);
+/** Worlds of the system that can be scanned, the Sun's in their usual order. */
+const worldsOf = (system: SolarSystem): string[] => Object.keys(SURVEYS).filter((id) => system.has(id));
 
 /** What is in the hold, and what the scanner has found. */
 export class InventoryPage implements Page {
@@ -27,7 +28,7 @@ export class InventoryPage implements Page {
     if (code === 'ArrowLeft' || code === 'ArrowRight') { this.view = this.view === 'scans' ? 'rigs' : 'scans'; return true; }
     const by = arrows(code), { rigs } = this.sim.state;
     if (by && this.view === 'rigs') { if (rigs.length) this.rig = (this.rig + by + rigs.length) % rigs.length; }
-    else if (by) this.world = stepIn(WORLDS, this.world, by);
+    else if (by) this.world = stepIn(worldsOf(this.sim.system), this.world, by);
     return !!by;
   }
 
@@ -44,14 +45,14 @@ export class InventoryPage implements Page {
     let at = y + 84;
     const goods = Object.entries(state.cargo).sort((a, b) => b[1].tonnes * commodity(b[0]).price - a[1].tonnes * commodity(a[0]).price);
     for (const [id, c] of goods) {
-      const best = STATIONS.map((s) => ({ name: s.body.name, sell: listing(state.market, s.body.id, id, state.time).sell })).sort((a, b) => b.sell - a.sell)[0];
+      const best = system.stations.map((s) => ({ name: s.body.name, sell: listing(state.market, s.body.id, id, state.time).sell })).sort((a, b) => b.sell - a.sell)[0];
       const paid = c.cost / Math.max(1, c.tonnes);
       p.rect(x, at, w, 46, INK.panel);
       p.text(x + 14, at + 23, commodity(id).name, { size: 17 });
       p.text(x + 290, at + 23, String(c.tonnes), { size: 17, align: 'right' });
       p.text(x + 440, at + 23, number(paid), { size: 17, align: 'right', color: INK.quiet });
-      p.text(x + 628, at + 14, number(best.sell), { size: 17, align: 'right', color: best.sell > paid ? INK.green : INK.red });
-      p.text(x + 628, at + 34, best.name, { size: 13, align: 'right', color: INK.quiet });
+      p.text(x + 628, at + 14, best ? number(best.sell) : '--', { size: 17, align: 'right', color: best && best.sell > paid ? INK.green : INK.red });
+      p.text(x + 628, at + 34, best?.name ?? 'no market here', { size: 13, align: 'right', color: INK.quiet });
       at += 50;
     }
     for (const m of state.missions.active.filter((j) => berth(j) > 0)) {
@@ -72,16 +73,17 @@ export class InventoryPage implements Page {
       p.button(`hold-${view}`, 712 + 544 - 292 + i * 148, y, 144, 32, label, { run: () => { this.view = view; }, tone: this.view === view ? 'on' : 'plain', hint: this.view === view ? '' : i ? '→' : '←', size: 15 });
     }
     if (this.view === 'rigs') return this.rigs(p);
-    const x2 = 712, w2 = 544, found = WORLDS.filter((id) => state.surveys[id]);
-    p.text(x2, y + 14, `Scanned: ${found.length} of ${WORLDS.length}`, { size: 20, color: INK.cyan });
-    const h = Math.min(24, 380 / Math.ceil(WORLDS.length / 2)), half = Math.ceil(WORLDS.length / 2);
-    WORLDS.forEach((id, i) => {
+    const x2 = 712, w2 = 544, worlds = worldsOf(system), found = worlds.filter((id) => state.surveys[id]);
+    p.text(x2, y + 14, `Scanned: ${found.length} of ${worlds.length}`, { size: 20, color: INK.cyan });
+    const h = Math.min(24, 380 / Math.ceil(worlds.length / 2)), half = Math.ceil(worlds.length / 2);
+    worlds.forEach((id, i) => {
       const s = state.surveys[id], column = i < half ? 0 : 1, bw = w2 / 2 - 4;
       const bx = x2 + column * (w2 / 2 + 4), by = y + 40 + (i - column * half) * h;
       row(p, `world-${id}`, bx, by, bw, h, id === this.world, () => { this.world = id; }, [{ x: 34 }, { x: bw - 10, right: true }],
         [{ text: system.get(id).name, size: 15, color: s ? INK.text : INK.quiet }, { text: !s ? '--' : s.sold ? 'sold' : credits(s.value), size: 14, color: s && !s.sold ? INK.amber : INK.quiet }]);
       p.circle(bx + 20, by + h / 2, 5, s ? system.get(id).def.color : INK.line, s ? 0 : 1.5);
     });
+    if (!worlds.includes(this.world)) this.world = worlds[0];
     const top = y + 40 + half * h + 14, survey = SURVEYS[this.world], body = system.get(this.world);
     const bottom = AREA.y + AREA.h - (state.docked && sim.surveyor.worth ? 56 : 0);
     p.rect(x2, top, w2, bottom - top, INK.panel);
@@ -124,7 +126,7 @@ export class InventoryPage implements Page {
         p.button('load-rig', x + 20, top + 130, 246, 46, 'Load the hold', { hint: 'B', run: () => sim.miner.collect(), tone: 'primary' });
         p.button('pack-rig', x + 278, top + 130, 246, 46, 'Fold it up', { run: () => sim.miner.pack() });
       } else p.button('go-rig', x + 20, top + 130, w - 40, 46, onWay ? 'Land beside it' : here ? 'Come closer to land beside it' : `Set course for ${world.name}`,
-        { run: () => (onWay ? sim.landAt(r) : sim.setTarget(r.bodyId)), tone: 'primary', disabled: here && !onWay });
+        { run: () => (onWay ? sim.landAt(r) : sim.goTo(r.bodyId)), tone: 'primary', disabled: here && !onWay });
     }
     const bottom = y + 520;
     p.text(x, bottom + 14, `Rigs on board: ${state.rigsAboard}`, { size: 18 });

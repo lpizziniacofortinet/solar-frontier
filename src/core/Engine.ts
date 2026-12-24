@@ -131,7 +131,9 @@ export class Engine {
     const close = !!sim.closeIn || (!!sim.state.docking && sim.state.docking.phase !== 'launch');
     if (!close && (lookX || lookY) && this.panel === 'none') this.input.onLook(lookX * PAD_LOOK * dt, lookY * PAD_LOOK * dt);
     sim.mapOpen = this.panel === 'console' && this.hud.console.page === 'map';
-    if (this.panel !== 'menu') {
+    sim.drive.ready = renderer.ready;
+    // A save from another star waits until its worlds are painted.
+    if (this.panel !== 'menu' && (renderer.ready || sim.state.jump)) {
       sim.input = this.panel === 'none' ? this.input.read(dt, close) : neutralControls();
       this.accumulator += dt;
       let ticks = 0;
@@ -159,7 +161,7 @@ export class Engine {
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
     renderer.effects = this.settings.effects;
-    renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null, fleet: sim.fleet }, snapshot, seconds, dt, {
+    renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null, fleet: sim.fleet, drive: sim.drive }, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],
       band: this.panel === 'none', aiming: locked && rig.mode === 'cockpit', over: !!this.over,
@@ -228,7 +230,7 @@ export class Engine {
     lower.show(page);
     if (page === 'map') {
       const { refId } = this.sim.state.ship, { map } = this.renderer;
-      if (map.focusId === 'sun' && refId !== 'sun' && !this.mapSeen) map.frame('inner');
+      if (map.focusId === this.sim.system.sun.id && refId !== this.sim.system.sun.id && !this.mapSeen) map.frame('inner');
       this.mapSeen = true;
     }
     if (this.panel !== 'console') this.open('console');
@@ -288,7 +290,7 @@ export class Engine {
         return this.look(view);
       }
       case 'KeyF': return this.dockKey();
-      case 'KeyB': if (!sim.fleet.hail()) sim.miner.use(); return;
+      case 'KeyB': if (!sim.fleet.hail() && !sim.drive.callTanker()) sim.miner.use(); return;
       case 'Enter': if (sim.fleet.guns.length) sim.fleet.launch(); return;
       case 'KeyR': return sim.surveyor.toggle();
       case 'KeyG': return sim.toggleOrbit();

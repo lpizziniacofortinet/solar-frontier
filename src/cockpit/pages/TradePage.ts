@@ -1,6 +1,7 @@
 import type { Simulation } from '../../core/Simulation';
 import { COMMODITIES, banned, commodity } from '../../data/commodities';
-import { STATIONS } from '../../data/stations';
+import { STARS } from '../../data/catalogue';
+import { chartOf, lightYears } from '../../sim/Sector';
 import { listing, market, quote } from '../../sim/Economy';
 import { averageCost, held } from '../../sim/Inventory';
 import { courseTo } from '../../sim/Navigation';
@@ -84,11 +85,11 @@ export class TradePage implements Page {
     const columns = [{ x: 16 }, { x: 244 }, { x: 490 }];
     heading(p, x, top - 14, columns, ['Goods', 'Cheapest to buy', 'Best place to sell']);
     for (const [i, c] of COMMODITIES.entries()) {
-      const all = STATIONS.map((s) => ({ name: s.body.name, ...listing(state.market, s.body.id, c.id, state.time) }));
+      const all = this.sim.system.stations.map((s) => ({ name: s.body.name, ...listing(state.market, s.body.id, c.id, state.time) }));
       const from = all.filter((l) => l.stock > 0).sort((a, b) => a.buy - b.buy)[0], to = [...all].sort((a, b) => b.sell - a.sell)[0];
-      const say = (l: typeof to | undefined, price: number) => (l ? `${number(price)}  ${l.name}` : 'none for sale');
+      const say = (l: typeof to | undefined, price?: number) => (l ? `${number(price!)}  ${l.name}` : 'none for sale');
       row(p, `good-${c.id}`, x, top + i * h, w, h, c.id === this.selected, () => this.select(c.id), columns.map((k, n) => ({ ...k, max: n === 0 ? 222 : 232 })),
-        [{ text: c.name, size: 17 }, say(from, from?.buy), { text: say(to, to.sell), color: INK.green }]);
+        [{ text: c.name, size: 17 }, say(from, from?.buy), { text: say(to, to?.sell), color: INK.green }]);
     }
     this.elsewhere(p, 780, AREA.y, 476, null);
   }
@@ -133,13 +134,28 @@ export class TradePage implements Page {
     if (!here) { p.rect(x, y, w, AREA.h, INK.panel); p.box(x, y, w, AREA.h); p.text(l, y + 30, commodity(id).name, { size: 24, color: INK.cyan }); y += 46; }
     const basis = on ? averageCost(state.cargo, id) : here ? listing(state.market, here, id, state.time).buy : null;
     p.text(l, y + 16, here ? 'Elsewhere, a tonne sells for' : 'A tonne sells for', { size: 15, color: INK.quiet });
-    const others = STATIONS.filter((s) => s.body.id !== here).map((s) => ({
+    const others = sim.system.stations.filter((s) => s.body.id !== here).map((s) => ({
       id: s.body.id, name: s.body.name, sell: listing(state.market, s.body.id, id, state.time).sell, time: courseTo(s.body.id, state, sim.system, sim.eph).eta,
     })).sort((a, b) => b.sell - a.sell);
     const h = here ? 28 : 40, columns = [{ x: 12, max: 170 }, { x: 278, right: true }, { x: 350, right: true }, { x: w - 28, right: true }];
     others.forEach((o, i) => row(p, `to-${o.id}`, x + 8, y + 32 + i * h, w - 16, h, o.id === state.targetId, () => sim.setTarget(o.id), columns, [
       { text: o.name, size: 15, color: o.id === state.targetId ? INK.amber : INK.text }, { text: formatDuration(o.time), size: 14, color: INK.quiet }, { text: number(o.sell), size: 15 },
       basis === null ? '' : { text: signed(o.sell - basis), size: 15, color: o.sell < basis ? INK.red : INK.green }]));
-    p.text(l, y + 32 + others.length * h + 14, 'Press a place to set course for it.', { size: 13, color: INK.quiet });
+    const end = y + 32 + others.length * h + 14;
+    if (!others.length && !here) p.text(l, y + 48, 'Nobody trades at this star.', { size: 15, color: INK.quiet });
+    const best = this.abroad(id);
+    if (best) {
+      const over = p.spot('abroad', x + 8, end - 12, w - 16, 26, () => sim.drive.setCourse(best.star));
+      p.text(l, end + 1, `To ${best.name}`, { size: 14, color: over ? '#ffffff' : INK.cyan, max: 290 });
+      p.text(x + w - 20, end + 1, `${number(best.sell)}${basis === null ? '' : `  ${signed(best.sell - basis)}`}`, { size: 15, align: 'right', color: basis !== null && best.sell < basis ? INK.red : INK.green });
+    } else p.text(l, end, 'Press a place to set course for it.', { size: 13, color: INK.quiet });
+  }
+
+  /** The place among the nearest stars that pays most for a good. */
+  private abroad(id: string): { star: string; name: string; sell: number } | null {
+    const { state, system, drive } = this.sim;
+    if (!drive.range) return null;
+    const near = STARS.filter((s) => s.people && s.id !== system.id).sort((a, b) => lightYears(system.id, a.id) - lightYears(system.id, b.id)).slice(0, 5);
+    return near.flatMap((s) => chartOf(s.id).stations.map((o) => ({ star: s.id, name: `${s.name}, ${lightYears(system.id, s.id).toFixed(1)} ly`, sell: listing(state.market, o.body.id, id, state.time).sell }))).sort((a, b) => b.sell - a.sell)[0] ?? null;
   }
 }

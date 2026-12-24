@@ -13,22 +13,32 @@ import { arrows, fact, heading, row, stepIn } from './widgets';
 /** Every place to go, with distance and flight time, and the details of the chosen one. */
 export class NavigationPage implements Page {
   selected = 'mars';
-  private readonly order: CelestialBody[] = [];
+  private order: CelestialBody[] = [];
+  private listed = '';
 
-  constructor(private readonly sim: Simulation, private readonly parts: ConsoleParts) {
+  constructor(private readonly sim: Simulation, private readonly parts: ConsoleParts) { this.list(); }
+
+  /** Write the list of places anew when the ship has come to another star. */
+  private list(): void {
+    const { system } = this.sim;
+    if (this.listed === system.id) return;
+    this.listed = system.id;
+    this.order = [];
     // Stations in orbit first, then ports on the ground, then moons.
     const rank = (b: CelestialBody) => (b.kind === 'station' ? 0 : b.kind === 'port' ? 1 : 2);
     const add = (body: CelestialBody) => {
       this.order.push(body);
       if (body.kind !== 'star') [...body.children].sort((a, b) => rank(a) - rank(b)).forEach(add);
     };
-    add(sim.system.sun);
-    sim.system.sun.children.forEach(add);
+    add(system.sun);
+    system.sun.children.forEach(add);
+    if (!system.has(this.selected)) this.selected = system.stations[0]?.body.id ?? this.order[1].id;
   }
 
-  open(): void { this.selected = this.sim.state.targetId ?? this.selected; }
+  open(): void { this.list(); this.selected = this.sim.state.targetId ?? this.selected; }
 
   key(code: string): boolean {
+    this.list();
     const by = arrows(code);
     if (by) { this.selected = stepIn(this.order, this.sim.system.get(this.selected), by).id; return true; }
     if (code === 'Enter') { this.act(); return true; }
@@ -43,10 +53,11 @@ export class NavigationPage implements Page {
   }
 
   paint(p: Painter): void {
+    this.list();
     const { sim } = this;
     const { state, system, eph } = sim;
     const wanted = new Set(state.missions.active.map(nextStop));
-    const h = Math.min(24, (AREA.h - 26) / this.order.length), w = 736;
+    const h = Math.min(this.order.length < 18 ? 32 : 24, (AREA.h - 26) / this.order.length), w = 736;
     const columns = [{ x: 14 }, { x: 500, right: true }, { x: 722, right: true }];
     heading(p, AREA.x, AREA.y + 10, columns, ['Destination', 'Distance', 'By autopilot']);
     this.order.forEach((body, i) => {
@@ -64,6 +75,7 @@ export class NavigationPage implements Page {
 
   /** Shared with the map page. */
   detail(p: Painter, x: number, y: number, w: number, centre?: () => void): void {
+    this.list();
     const { state, system, eph } = this.sim;
     const body = system.get(this.selected), c = courseTo(body.id, state, system, eph), here = body.isNear(c.distance);
     p.rect(x, y, w, AREA.h, INK.panel);

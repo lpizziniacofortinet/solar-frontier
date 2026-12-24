@@ -51,6 +51,7 @@ function flightLimit(
     return { max: high ? 10 : 1, reason: state.docking.site ? 'landing computer' : 'docking computer' };
   }
   if (state.docked || state.landed) return mapOpen ? { max: 1_000_000, reason: '' } : { max: 100_000, reason: 'open the map for more' };
+  if (state.jump) return { max: state.jump.phase === 'clear' ? 10 : 1, reason: 'jump' };
   if (state.scan) return { max: 1, reason: 'scanning' };
   const ap = state.autopilot;
   if (ap) {
@@ -73,10 +74,10 @@ function flightLimit(
     const high = length(ship.position) - world.radius > 8;
     return { max: high ? 10 : 1, reason: 'low flight' };
   }
-  if (skims(world, length(ship.position))) return { max: 10, reason: world.kind === 'star' ? 'close to the Sun' : 'in the air' };
+  if (skims(world, length(ship.position))) return { max: 10, reason: world.kind === 'star' ? `close to ${world.id === 'sun' ? 'the Sun' : world.name}` : 'in the air' };
   let max = 10_000;
   let reason = 'under way';
-  if (!state.assist && state.ship.refId !== 'sun') { max = 1000; reason = 'free fall'; }
+  if (!state.assist && world.kind !== 'star') { max = 1000; reason = 'free fall'; }
   if (piloting) { max = Math.min(max, 100); reason = 'manual thrust'; }
 
   const position = shipGlobal(state, eph);

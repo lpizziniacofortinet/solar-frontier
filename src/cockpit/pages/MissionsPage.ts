@@ -1,6 +1,7 @@
 import type { Simulation } from '../../core/Simulation';
 import { held } from '../../sim/Inventory';
-import { type ActiveMission, MAX_JOBS, type MissionKind, berth, nextStop, payFor, rankOf } from '../../sim/Missions';
+import { type ActiveMission, MAX_JOBS, type MissionKind, berth, isFar, nextStop, payFor, rankOf } from '../../sim/Missions';
+import { lightYears, starOf } from '../../sim/Sector';
 import { courseTo } from '../../sim/Navigation';
 import { formatDuration } from '../../ui/format';
 import { KIND_NAMES, briefing, headline, nextStep } from '../../ui/missionText';
@@ -41,13 +42,13 @@ export class MissionsPage implements Page {
   private board(p: Painter, y: number): number {
     const { sim } = this;
     const { state, system, eph } = sim;
-    const { x } = AREA, w = 740, h = 28, offers = this.offers;
+    const { x } = AREA, w = 740, h = 26, offers = this.offers;
     const columns = [{ x: 14 }, { x: 150, max: 340 }, { x: 624, right: true }, { x: 728, right: true }];
     p.text(x, y + 8, `Work at ${system.get(state.docked!).name}`, { size: 15, color: INK.quiet });
     heading(p, x, y + 8, [{ x: 624, right: true }, { x: 728, right: true }], ['Time', 'Pay']);
     const m = offers.find((o) => o.id === this.selected) ?? offers[0];
     this.selected = m?.id ?? '';
-    offers.slice(0, 11).forEach((o, i) => {
+    offers.slice(0, 12).forEach((o, i) => {
       const barred = !!sim.jobs.refusal(o);
       row(p, `job-${o.id}`, x, y + 24 + i * h, w, h, o.id === this.selected, () => { this.selected = o.id; }, columns, [
         { text: KIND_NAMES[o.kind], color: barred ? INK.quiet : TINT[o.kind], size: 15 }, { text: headline(o, system), color: barred ? INK.quiet : INK.text },
@@ -60,11 +61,13 @@ export class MissionsPage implements Page {
       p.box(780, y, 476, 322);
       p.text(l, y + 28, headline(m, system), { size: 19, color: INK.cyan, max: inner });
       p.wrap(l, y + 58, inner, briefing(m, system), { size: 15, lines: 6 });
-      const there = m.kind === 'collection' ? null : courseTo(nextStop(m), state, system, eph).eta;
+      const there = m.kind === 'collection' || isFar(m) ? null : courseTo(nextStop(m), state, system, eph).eta;
       const at = y + 178;
       fact(p, l, at, inner, 'Pay', credits(payFor(m, state.reputation)), INK.amber);
       fact(p, l, at + 24, inner, 'Time allowed', formatDuration(m.allowance));
-      fact(p, l, at + 48, inner, 'Autopilot time there', there === null ? '--' : formatDuration(there));
+      const route = isFar(m) ? sim.drive.routeTo(starOf(m.to)) : null;
+      if (isFar(m)) fact(p, l, at + 48, inner, `${lightYears(system.id, starOf(m.to)).toFixed(1)} light-years`, route ? `${route.stops.length} jump${route.stops.length > 1 ? 's' : ''}` : sim.drive.range ? 'out of reach' : 'needs a hyperdrive', route ? INK.text : INK.red);
+      else fact(p, l, at + 48, inner, 'Autopilot time there', there === null ? '--' : formatDuration(there));
       fact(p, l, at + 72, inner, 'Hold space', berth(m) ? `${berth(m)} t` : 'none');
       const refusal = sim.jobs.refusal(m);
       p.button('accept', l, y + 268, inner, 42, refusal ?? 'Accept job', { hint: refusal ? '' : 'Enter', run: () => sim.jobs.accept(m.id), tone: 'primary', disabled: !!refusal });
@@ -99,7 +102,7 @@ export class MissionsPage implements Page {
     const b = h - 16;
     if (m.kind === 'collection' && m.to === state.docked && held(state.cargo, m.good!) >= m.tonnes) {
       p.button(`give-${m.id}`, x + 796, y + 5, 180, b, 'Hand over', { run: () => sim.jobs.handOver(m.id), tone: 'sell' });
-    } else p.button(`go-${m.id}`, x + 796, y + 5, 180, b, 'Set course', { run: () => sim.setTarget(nextStop(m)), tone: state.targetId === nextStop(m) ? 'on' : 'plain' });
+    } else p.button(`go-${m.id}`, x + 796, y + 5, 180, b, 'Set course', { run: () => sim.goTo(nextStop(m)), tone: state.targetId === nextStop(m) || (state.star && state.star === starOf(nextStop(m))) ? 'on' : 'plain' });
     const sure = this.confirming === m.id;
     p.button(`drop-${m.id}`, x + 986, y + 5, 240, b, sure ? 'Lose reputation?' : 'Give up', {
       run: () => { if (sure) { this.confirming = null; sim.jobs.abandon(m.id); } else this.confirming = m.id; },

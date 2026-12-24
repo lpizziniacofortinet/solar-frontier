@@ -1,6 +1,6 @@
 import type { Simulation } from '../../core/Simulation';
 import { SHIPS } from '../../data/ships';
-import { STATIONS } from '../../data/stations';
+import { sellsShip, station } from '../../data/stations';
 import { WEAPONS, usedPrice, weapon } from '../../data/weapons';
 import { UPGRADES, type UpgradeKind, partPrice, upgrade } from '../../data/upgrades';
 import { SPACECRAFT, type SpacecraftSpec, specOf, tradeIn } from '../../sim/Spacecraft';
@@ -26,6 +26,7 @@ const FIGURES: [string, (s: SpacecraftSpec) => number, (s: SpacecraftSpec) => st
   ['Hull strength', (s) => s.armour, (s) => `×${s.armour}`],
   ['Heat it stands', (s) => s.heatLimit, (s) => `${Math.round(s.heatLimit * 100)}%`],
   ['Scan', (s) => s.scanTime, (s) => `${+s.scanTime.toFixed(1)} s, range ×${s.scanRange}`, true],
+  ['Hyperdrive', (s) => s.jumpEase, (s) => `×${s.jumpEase}`],
   ['Weapon mounts', (s) => s.hardpoints, (s) => String(s.hardpoints)],
 ];
 
@@ -105,7 +106,7 @@ export class SystemsPage implements Page {
 
   private parts(p: Painter, x2: number, w2: number): void {
     const { sim } = this, { state } = sim, { ship } = state, { y } = AREA, built = SPACECRAFT[ship.specId];
-    const columns = [{ x: 16 }, { x: 440, right: true }, { x: 688, right: true }], h = 33;
+    const columns = [{ x: 16 }, { x: 440, right: true }, { x: 688, right: true }], h = 31;
     p.text(x2, y + 14, 'Fitted parts', { size: 22, color: INK.cyan });
     heading(p, x2, y + 48, columns, ['Part', 'Fitted now', 'Next level']);
     UPGRADES.forEach((u, i) => {
@@ -118,10 +119,10 @@ export class SystemsPage implements Page {
     p.rect(x2, top, w2, AREA.y + AREA.h - top, INK.panel);
     p.box(x2, top, w2, AREA.y + AREA.h - top);
     p.text(l, top + 25, u.name, { size: 21, color: INK.cyan });
-    p.text(l, top + 52, u.note, { size: 16, max: w2 - 40 });
+    p.text(l, top + 50, u.note, { size: 16, max: w2 - 40 });
     [`Standard: ${u.effect(built)}`, ...u.levels.map((n, i) => `Mark ${i + 2}: ${u.effect({ ...built, ...n.change(built) })}`)].forEach((t, i) => {
-      if (i === level) p.circle(l + 5, top + 82 + i * 25, 5, INK.green, 0);
-      p.text(l + 20, top + 82 + i * 25, t, { size: 16, color: i === level ? INK.green : INK.quiet, max: w2 - 60 });
+      if (i === level) p.circle(l + 5, top + 76 + i * 22, 5, INK.green, 0);
+      p.text(l + 20, top + 76 + i * 22, t, { size: 16, color: i === level ? INK.green : INK.quiet, max: w2 - 60 });
     });
     const short = next && price > state.credits;
     p.button('fit', l, AREA.y + AREA.h - 66, w2 - 40, 48, !next ? 'Nothing better is made' : !state.docked ? `Mark ${level + 2} costs ${credits(price)}. Dock to have it fitted.`
@@ -163,7 +164,7 @@ export class SystemsPage implements Page {
     p.text(x2, y + 14, 'Ships for sale', { size: 22, color: INK.cyan });
     heading(p, x2, y + 48, columns, ['Ship', 'Made for', 'Price', 'After trade-in']);
     SHIPS.forEach((s, i) => {
-      const own = s.id === state.ship.specId, here = !!state.docked && s.yards.includes(state.docked), cost = sim.trade.shipCost(s.id);
+      const own = s.id === state.ship.specId, here = !!state.docked && sellsShip(state.docked, s), cost = sim.trade.shipCost(s.id);
       row(p, `ship-${s.id}`, x2, y + 62 + i * h, w2, h, s.id === this.ship, () => this.choose(s.id), columns, [
         { text: s.name, size: 17, color: here || own ? INK.text : INK.quiet }, { text: s.role, color: INK.quiet }, credits(s.price),
         { text: own ? 'Yours' : credits(cost), color: own ? INK.cyan : cost <= state.credits ? INK.green : INK.text }]);
@@ -176,7 +177,7 @@ export class SystemsPage implements Page {
     p.text(l, top + 26, s.name, { size: 21, color: INK.cyan });
     p.wrap(l, top + 52, w2 - 40, s.note, { size: 15, lines: 2 });
     schematic(p, s.id, x2 + w2 - 112, top + 180, 0, 100, 0, 0.8);
-    const line = (i: number) => top + 106 + i * 21;
+    const line = (i: number) => top + 104 + i * 19.5;
     p.text(l + 290, line(-1) + 2, 'Yours now', { size: 13, color: INK.quiet, align: 'right' });
     p.text(l + 465, line(-1) + 2, own ? 'As built' : s.name, { size: 13, color: INK.quiet, align: 'right' });
     FIGURES.forEach(([name, value, text, less], i) => {
@@ -185,7 +186,8 @@ export class SystemsPage implements Page {
       p.text(l + 290, line(i), text(mine), { size: 15, align: 'right' });
       p.text(l + 465, line(i), text(s), { size: 15, align: 'right', color: Math.abs(gain) < 1e-6 ? INK.text : gain > 0 ? INK.green : INK.amber });
     });
-    const places = s.yards.map((id) => STATIONS.find((o) => o.body.id === id)!.body.name.replace(' Station', '')).join(', ');
+    const places = sim.system.id === 'sol' ? s.yards.map((id) => station(id)!.body.name.replace(' Station', '')).join(', ')
+      : sim.system.stations.filter((o) => sellsShip(o.body.id, s)).map((o) => o.body.name).join(', ') || 'none of the yards here';
     p.text(l, bottom - 82, `Sold at ${places}`, { size: 14, color: INK.quiet, max: w2 - 40 });
     const no = sim.trade.shipRefusal(s.id), cost = sim.trade.shipCost(s.id), worth = credits(tradeIn(state.ship));
     p.button('buy-ship', l, bottom - 64, w2 - 40, 48, no ?? (this.sure === s.id ? `Press again to hand over your ${SPACECRAFT[state.ship.specId].name}`

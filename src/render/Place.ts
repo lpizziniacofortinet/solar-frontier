@@ -37,6 +37,16 @@ export class Structure {
     waiting.push(this);
   }
 
+  dispose(): void {
+    this.work = null;
+    this.around.uniforms.uBounce.value?.dispose();
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat()) m.dispose();
+    });
+  }
+
   /** Carry on with the light map for a few milliseconds. True when it is finished. */
   step(until: number): boolean {
     while (this.work && performance.now() < until) {

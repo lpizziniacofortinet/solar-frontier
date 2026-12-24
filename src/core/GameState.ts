@@ -112,6 +112,14 @@ export interface GameState {
   gone: Record<string, number>;
   /** Unpaid fines with the date of the oldest, and the price on the pilot's head. */
   law: { fine: number; since: number; wanted: number };
+  /** The star that the ship is at, the one that it is bound for, and those it has been to. */
+  system: string;
+  star: string | null;
+  stars: string[];
+  /** A jump under way: getting clear, turning, charging, or in the tunnel. */
+  jump: { to: string; phase: 'clear' | 'align' | 'charge' | 'tunnel'; left: number; wrong?: boolean } | null;
+  /** The cloud that the ship left where it came out, with its place from the star. */
+  cloud: { at: Vec3; time: number } | null;
   /** The last trip on which chance decided whether anyone was waiting. */
   met: string;
 }
@@ -152,5 +160,10 @@ export const createState = (time: number): GameState => ({
   contact: null,
   gone: {},
   law: { fine: 0, since: 0, wanted: 0 },
+  system: 'sol',
+  star: null,
+  stars: ['sol'],
+  jump: null,
+  cloud: null,
   met: '',
 });

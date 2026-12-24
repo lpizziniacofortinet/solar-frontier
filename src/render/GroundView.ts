@@ -3,8 +3,8 @@ import { TERRAIN } from '../data/terrain';
 import type { CelestialBody } from '../sim/CelestialBody';
 import { type Vec3, conjugate, cross, dot, length, normalize, rotate, scale, sub, vec } from '../sim/math';
 import type { Ephemeris, SolarSystem } from '../sim/SolarSystem';
-import { LAND_HEIGHT, LAND_WIDTH, earthLandField, portSites, terrainHeight } from '../sim/Terrain';
-import { type BodyView, SURFACE_FRAGMENT } from './BodyView';
+import { LAND_HEIGHT, LAND_WIDTH, landField, portSites, terrainHeight } from '../sim/Terrain';
+import { type BodyView, SURFACE_FRAGMENT, isIcy, isSea } from './BodyView';
 import { MAX_PORTS, TERRAIN_GLSL } from './terrainShader';
 
 /** Cells across half a grid, and the number of nested grids. Each is twice as coarse as the one inside it. */
@@ -75,15 +75,10 @@ void main() {
 export class GroundView {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly materials = new Map<string, THREE.ShaderMaterial>();
-  private readonly coast: THREE.DataTexture;
+  private readonly coasts = new Map<string, THREE.DataTexture>();
   private anchor: { id: string; up: Vec3; east: Vec3; north: Vec3 } | null = null;
 
   constructor(private readonly system: SolarSystem, private readonly views: BodyView[]) {
-    this.coast = new THREE.DataTexture(earthLandField(), LAND_WIDTH, LAND_HEIGHT, THREE.RedFormat);
-    this.coast.wrapS = THREE.RepeatWrapping;
-    this.coast.minFilter = this.coast.magFilter = THREE.LinearFilter;
-    this.coast.needsUpdate = true;
-
     const g = new THREE.InstancedBufferGeometry();
     const side = HALF * 2 + 1;
     const points = new Float32Array(side * side * 3);
@@ -102,6 +97,26 @@ export class GroundView {
     this.mesh.visible = false;
   }
 
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    for (const m of this.materials.values()) m.dispose();
+    for (const c of this.coasts.values()) c.dispose();
+  }
+
+  /** Land and sea of a world that has them, and an empty picture for one that has not. */
+  private coastOf(id: string): THREE.DataTexture {
+    const key = TERRAIN[id].sea ? id : '';
+    let coast = this.coasts.get(key);
+    if (!coast) {
+      coast = key ? new THREE.DataTexture(landField(id), LAND_WIDTH, LAND_HEIGHT, THREE.RedFormat) : new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat);
+      coast.wrapS = THREE.RepeatWrapping;
+      coast.minFilter = coast.magFilter = THREE.LinearFilter;
+      coast.needsUpdate = true;
+      this.coasts.set(key, coast);
+    }
+    return coast;
+  }
+
   private material(view: BodyView): THREE.ShaderMaterial {
     const { body } = view;
     let m = this.materials.get(body.id);
@@ -114,9 +129,9 @@ export class GroundView {
         uniforms: {
           ...view.surfaceUniforms,
           uRadius: { value: body.radius }, uRelief2: { value: t.relief }, uRegion: { value: t.region }, uHills: { value: t.hills },
-          uCraters: { value: t.craters }, uCraterSize: { value: t.craterSize }, uHasSea: { value: !!t.sea }, uCoast: { value: this.coast },
+          uCraters: { value: t.craters }, uCraterSize: { value: t.craterSize }, uHasSea: { value: !!t.sea }, uCoast: { value: this.coastOf(body.id) },
           uPorts: { value: Array.from({ length: MAX_PORTS }, (_, i) => (sites[i] ? new THREE.Vector4(sites[i].dir.x, sites[i].dir.y, sites[i].dir.z, sites[i].height) : new THREE.Vector4())) },
-          uPortCount: { value: Math.min(sites.length, MAX_PORTS) }, uCraggy: { value: body.id === 'earth' ? 1 : 0.6 }, uGreen: { value: body.id === 'earth' }, uIcy: { value: ['europa', 'enceladus'].includes(body.id) },
+          uPortCount: { value: Math.min(sites.length, MAX_PORTS) }, uCraggy: { value: isSea(body) ? 1 : 0.6 }, uGreen: { value: isSea(body) }, uIcy: { value: isIcy(body) },
           uUp: { value: new THREE.Vector3() }, uEast: { value: new THREE.Vector3() }, uNorth: { value: new THREE.Vector3() },
           uCentre: { value: list() }, uOffset: { value: list() }, uCamera: { value: new THREE.Vector2() },
           uCell: { value: new Array(LEVELS).fill(0) }, uCameraRise: { value: 0 }, uBelow: { value: 0 }, uLast: { value: 0 }, uFade: { value: 1 },

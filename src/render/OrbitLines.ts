@@ -56,6 +56,8 @@ export class OrbitLines {
     }
   }
 
+  dispose(): void { for (const { line } of this.lines) { line.geometry.dispose(); line.material.dispose(); } }
+
   update(eph: Ephemeris, camera: Vec3, targetId: string | null): void {
     for (const { body, line } of this.lines) {
       const o = sub(eph.position[body.parent!.id], camera);

@@ -12,7 +12,7 @@ const CONTROLS: [string, [string, string][]][] = [
     ['Right drag', 'Steer with the mouse'],
   ]],
   ['Travelling', [
-    ['T', 'Target the ship, rock or world ahead'], ['P', 'Autopilot'],
+    ['T', 'Target the ship, rock or world ahead'], ['P', 'Autopilot, or the jump to a star chosen on the map'],
     ['F', 'Clearance; again for the computer; take off'], ['R', 'Scan a world, a rock or a ship'], ['B', 'Mining laser, rig; help or pay another ship'], ['G', 'Enter, leave orbit'], ['J', 'Cruise towards the nose, or up to a targeted ship'], ['.  ,', 'Time faster, slower'],
   ]],
   ['Weapons', [
@@ -59,7 +59,7 @@ export class Menu {
     const root = this.root = el('div', 'menu', '', parent);
     const intro = el('div', 'intro', '', root);
     el('h1', '', 'Solar Frontier', intro);
-    el('p', '', 'One small ship, one star and everything that circles it. Pick a world and go.', intro);
+    el('p', '', 'One small ship, the Sun and everything that circles it, and thirty other stars when you are ready. Pick a world and go.', intro);
     const buttons = el('div', 'buttons', '', intro);
     this.primary = el('button', 'primary', hasSave ? 'Continue flight' : 'Start flight', buttons);
     this.primary.type = 'button';
@@ -163,7 +163,7 @@ export class Menu {
 
   private describe(s: GameState): string {
     const place = s.docked ?? s.landed?.bodyId ?? s.ship.refId;
-    return `${formatDate(s.time)}, ${this.system.has(place) ? this.system.get(place).name : place}, ${Math.round(s.credits).toLocaleString('en-GB')} cr`;
+    return `${formatDate(s.time)}, ${this.system.knows(place) ? this.system.get(place).name : place}, ${Math.round(s.credits).toLocaleString('en-GB')} cr`;
   }
 
   private showController(waiting = ''): void {

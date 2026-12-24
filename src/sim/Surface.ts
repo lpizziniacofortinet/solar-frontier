@@ -4,6 +4,7 @@ import {
   type Quat, type Vec3, addScaled, clamp, conjugate, cross, dot, fromAxisAngle, length, multiply, normalize,
   normalizeQuat, perpendicular, rotate, scale, sub, vec,
 } from './math';
+import { TERRAIN } from '../data/terrain';
 import { DEG } from './constants';
 import type { Ephemeris, SolarSystem } from './SolarSystem';
 import { isSolid, landAt, terrainHeight } from './Terrain';
@@ -137,7 +138,7 @@ export function landingSpot(body: CelestialBody, below: Vec3): Vec3 | null {
     const a = i * 2.4, d = 0.09 * Math.sqrt(i);
     const x = Math.cos(a) * d, y = Math.sin(a) * d;
     const spot = at(x, y);
-    if (body.id === 'earth' && landAt(spot) < 0.56) continue;
+    if (TERRAIN[body.id].sea && landAt(body.id, spot) < 0.56) continue;
     const h = [[0, 0], [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]].map(([u, v]) => terrainHeight(body.id, at(x + u, y + v), body.radius));
     const slope = Math.max(...h) - Math.min(...h) + d * 0.004;
     if (slope < least) { least = slope; best = spot; }

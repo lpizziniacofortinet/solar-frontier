@@ -25,12 +25,15 @@ export interface Career {
   fought: number;
   bounties: number;
   rescued: number;
+  /** Jumps between stars, and the light-years they add up to. */
+  jumps: number;
+  light: number;
   /** Worlds that this pilot has stood on. */
   landedOn: string[];
 }
 
 export const createCareer = (): Career => ({
-  distance: 0, time: 0, topSpeed: 0, dockings: 0, landings: 0, byHand: 0, traded: 0, mined: 0, wages: 0, data: 0, scooped: 0, shipsLost: 0, kills: 0, fought: 0, bounties: 0, rescued: 0, landedOn: [],
+  distance: 0, time: 0, topSpeed: 0, dockings: 0, landings: 0, byHand: 0, traded: 0, mined: 0, wages: 0, data: 0, scooped: 0, shipsLost: 0, kills: 0, fought: 0, bounties: 0, rescued: 0, jumps: 0, light: 0, landedOn: [],
 });
 
 /** The record of a pilot whose save is older than these figures: what can still be told from the rest of it. */
@@ -57,7 +60,7 @@ export function score(state: GameState, ladder: Ladder): number {
   switch (ladder) {
     case 'trade': return Math.max(0, state.ledger.profit) + career.wages;
     // A visit counts, a scan counts for what it was worth, and so does standing there.
-    case 'explorer': return state.visited.length * 100 + career.landedOn.length * 300
+    case 'explorer': return state.visited.length * 100 + (state.stars.length - 1) * 500 + career.landedOn.length * 300
       + Object.keys(state.surveys).reduce((sum, id) => sum + (SURVEYS[id]?.value ?? 0), 0);
     case 'miner': return Math.floor(career.mined);
     case 'combat': return Math.floor(career.fought);

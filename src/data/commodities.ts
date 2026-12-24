@@ -1,3 +1,5 @@
+import { station } from './stations';
+
 export interface Commodity {
   id: string;
   name: string;
@@ -28,5 +30,5 @@ export const COMMODITIES: Commodity[] = [
 ];
 
 /** Whether having it on board breaks the law at a station. */
-export const banned = (id: string, stationId: string): boolean => { const { legalAt } = commodity(id); return !!legalAt && !legalAt.includes(stationId); };
+export const banned = (id: string, stationId: string): boolean => { const { legalAt } = commodity(id); return !!legalAt && !legalAt.includes(stationId) && !station(stationId)?.legal?.includes(id); };
 export const commodity = (id: string): Commodity => COMMODITIES.find((c) => c.id === id)!;

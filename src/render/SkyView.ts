@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { STARS, starNamed } from '../data/catalogue';
 import { BRIGHT_STARS } from '../data/stars';
-import { type Vec3, length, scale } from '../sim/math';
+import { lightYears, placeOf } from '../sim/Sector';
+import { type Vec3, dot, length, normalize, scale, sub } from '../sim/math';
 import { equatorialToSim } from '../sim/OrbitalMechanics';
 import { NOISE, UV_TO_DIR } from './glsl';
 
@@ -15,7 +17,14 @@ export class SkyView {
   private readonly zodiac: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private readonly glow: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 
-  constructor(renderer: THREE.WebGLRenderer, private readonly sunRadius: number) {
+  /** The stars that a ship can jump to, which stand somewhere else in the sky of each other. */
+  private readonly near: THREE.Points;
+  private sunRadius = 1;
+  /** The colour of this star against the Sun's, and of its light on worlds, which is much paler. */
+  private readonly hue = { value: new THREE.Color(1, 1, 1) };
+  readonly starlight = new THREE.Color(1, 1, 1);
+
+  constructor(renderer: THREE.WebGLRenderer) {
     this.stars = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 1 }, uDim: { value: 1 } },
       vertexShader: /* glsl */ `
@@ -36,6 +45,9 @@ export class SkyView {
       // Not marked transparent, so that three.js draws the stars before the planets.
       vertexColors: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false,
     });
+    this.near = new THREE.Points(new THREE.BufferGeometry(), this.stars);
+    this.near.renderOrder = -9;
+    this.near.frustumCulled = false;
     const points = new THREE.Points(makeStars(), this.stars);
     points.renderOrder = -9;
     points.frustumCulled = false;
@@ -69,7 +81,7 @@ export class SkyView {
     this.zodiac.frustumCulled = false;
 
     this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 160, 96), new THREE.ShaderMaterial({
-      uniforms: { uTint: this.tint, uClose: this.close },
+      uniforms: { uTint: this.tint, uClose: this.close, uHue: this.hue },
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
@@ -84,18 +96,20 @@ export class SkyView {
       fragmentShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_fragment>
-        varying float vFacing; varying vec3 vAt; uniform vec3 uTint; uniform float uClose;
+        varying float vFacing; varying vec3 vAt; uniform vec3 uTint, uHue; uniform float uClose;
         ${NOISE}
         void main() {
           #include <logdepthbuf_fragment>
           float limb = pow(max(vFacing, 0.0), 0.45);
-          gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.97, 0.9), limb) * mix(uTint, vec3(1.0), 0.15) * 9.0, 1.0);
+          gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.97, 0.9), limb) * mix(uTint, vec3(1.0), 0.15) * mix(uHue, vec3(1.0), 0.35 * limb) * 9.0, 1.0);
           if (uClose > 0.0) {
             // From close by the eye is shielded, and sees the grain of the surface and dark spots.
             vec3 p = normalize(vAt);
             float bend = fbm(p * 14.0, 4), grain = fbm(p * 90.0 + bend * 6.0, 5), broad = fbm(p * 22.0 + 7.0, 4);
             float spot = smoothstep(0.66, 0.76, fbm(p * 9.0 + 31.0, 5));
             vec3 near = mix(vec3(1.0, 0.24, 0.04), vec3(1.0, 0.62, 0.26), limb) * (0.3 + 0.75 * smoothstep(0.3, 0.75, grain)) * (0.5 + 0.8 * broad) * (1.0 - 0.8 * spot);
+            // Hot stars are blinding white where the Sun is orange.
+            near = mix(near * uHue, uHue * dot(near, vec3(0.5, 0.4, 0.3)) * 1.3, clamp(uHue.b - 1.0, 0.0, 1.0));
             gl_FragColor.rgb = mix(gl_FragColor.rgb, near, uClose);
           }
           #include <colorspace_fragment>
@@ -105,7 +119,7 @@ export class SkyView {
 
     // A billboard that faces the camera; its size follows the Sun's apparent size.
     this.glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uClose: { value: 0 }, uTint: this.tint },
+      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uClose: { value: 0 }, uTint: this.tint, uHue: this.hue },
       vertexShader: /* glsl */ `
         varying vec2 vP; varying vec3 vLook; uniform vec3 uCentre; uniform float uSize, uClose;
         void main() {
@@ -120,7 +134,7 @@ export class SkyView {
           gl_Position = p.xyww;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vP; varying vec3 vLook; uniform float uDisc, uSeen, uClose, uSize; uniform vec3 uTint, uCentre;
+        varying vec2 vP; varying vec3 vLook; uniform float uDisc, uSeen, uClose, uSize; uniform vec3 uTint, uCentre, uHue;
         void main() {
           float r = length(vP);
           if (uClose > 0.0) r = acos(clamp(dot(normalize(vLook), normalize(mat3(viewMatrix) * uCentre)), -1.0, 1.0)) / uSize;
@@ -130,14 +144,29 @@ export class SkyView {
           float corona = mix(0.95 / (x * x) + 0.11 / x, 0.9 * exp(-(x - 1.0) * 30.0) + 0.3 * exp(-(x - 1.0) * 5.0) + 0.012 / x, uClose) * (r < uDisc ? 1.0 - 0.95 * uClose : 1.0);
           float a = atan(vP.y, vP.x);
           float rays = pow(abs(sin(a * 3.0 + 0.4)), 40.0) * 0.16 / x;
-          gl_FragColor = vec4(uTint * vec3(1.0, 0.80, 0.55) * (corona + rays * (1.0 - uClose)) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), uClose) * edge * uSeen, 1.0);
+          gl_FragColor = vec4(uTint * uHue * vec3(1.0, 0.80, 0.55) * (corona + rays * (1.0 - uClose)) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), uClose) * edge * uSeen, 1.0);
           #include <colorspace_fragment>
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,
     }));
     this.glow.renderOrder = 5;
     this.glow.frustumCulled = false;
-    this.group.add(band, points, this.zodiac, this.sunDisc, this.glow);
+    this.group.add(band, points, this.near, this.zodiac, this.sunDisc, this.glow);
+  }
+
+  /** Show the sky of another star, which is `radius` km across the middle to the edge. */
+  enter(starId: string, radius: number): void {
+    this.sunRadius = radius;
+    const star = starNamed(starId)!, own = new THREE.Color(star.color), sun = new THREE.Color(starNamed('sol')!.color);
+    this.hue.value.setRGB(own.r / sun.r, own.g / sun.g, own.b / sun.b);
+    const { r, g, b } = this.hue.value, most = Math.max(r, g, b);
+    this.hue.value.multiplyScalar(1 / most ** 0.7);
+    // Eyes get used to coloured light, so worlds look less red than their star.
+    this.starlight.copy(this.hue.value).lerp(new THREE.Color(1, 1, 1), 0.5);
+    this.near.geometry.dispose();
+    this.near.geometry = starField((push) => {
+      for (const s of STARS) if (s.id !== starId) push(normalize(sub(placeOf(s.id), placeOf(starId))), Math.min(4.6, 4.83 - 2.5 * Math.log10(s.light) + 5 * Math.log10(lightYears(starId, s.id) / 32.616)), WARMTH[s.kind[0]] ?? 0.6);
+    });
   }
 
   /** 1 for a ship that skims the Sun, 0 for one at a planet. */
@@ -168,9 +197,11 @@ export class SkyView {
   }
 }
 
-function makeStars(): THREE.BufferGeometry {
-  let seed = 12345;
-  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+/** Colour index of each class of star. */
+const WARMTH: Record<string, number> = { D: 0, A: 0, F: 0.4, G: 0.65, K: 1.1, M: 1.6 };
+
+type Push = (dir: Vec3, magnitude: number, bv: number) => void;
+function starField(fill: (push: Push, count: () => number) => void): THREE.BufferGeometry {
   const position: number[] = [], color: number[] = [], star: number[] = [];
   const push = (dir: Vec3, magnitude: number, bv: number) => {
     position.push(dir.x, dir.y, dir.z);
@@ -179,9 +210,22 @@ function makeStars(): THREE.BufferGeometry {
     const flux = Math.pow(10, -0.4 * (magnitude - 1.6));
     star.push(1.5 + 2.3 * Math.pow(flux, 0.42), 0, 0, 0.2 + 0.95 * Math.pow(flux, 0.45));
   };
-  for (const [ra, dec, mag, bv] of BRIGHT_STARS) push(equatorialToSim(ra * 15, dec), mag, bv);
+  fill(push, () => position.length / 3);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  g.setAttribute('star', new THREE.Float32BufferAttribute(star, 4));
+  return g;
+}
+
+const makeStars = (): THREE.BufferGeometry => starField((push, count) => {
+  let seed = 12345;
+  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  // Those that are near enough to jump to are drawn apart.
+  const near = STARS.filter((s) => s.id !== 'sol').map((s) => normalize(placeOf(s.id)));
+  for (const [ra, dec, mag, bv] of BRIGHT_STARS) { const at = equatorialToSim(ra * 15, dec); if (!near.some((n) => dot(n, at) > 0.9998)) push(at, mag, bv); }
   const pole = equatorialToSim(192.86, 27.13);
-  while (position.length < STAR_COUNT * 3) {
+  while (count() < STAR_COUNT) {
     const y = random() * 2 - 1, a = random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
     const dir = { x: r * Math.cos(a), y, z: r * Math.sin(a) };
     const b = dir.x * pole.x + dir.y * pole.y + dir.z * pole.z;
@@ -189,12 +233,7 @@ function makeStars(): THREE.BufferGeometry {
     if (random() > 0.22 + 0.78 * Math.exp(-b * b * 18)) continue;
     push(dir, 6.9 + Math.log10(random() + 1e-4) * 2.1, random() ** 1.4 * 1.9 - 0.3);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  g.setAttribute('star', new THREE.Float32BufferAttribute(star, 4));
-  return g;
-}
+});
 
 function bakeMilkyWay(renderer: THREE.WebGLRenderer): THREE.Texture {
   const pole = equatorialToSim(192.86, 27.13), centre = equatorialToSim(266.4, -28.94);

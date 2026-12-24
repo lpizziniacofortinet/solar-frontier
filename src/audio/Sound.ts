@@ -30,6 +30,7 @@ export class Sound {
   private gust!: Loop;
   private rumble!: { level: GainNode; tones: OscillatorNode[] };
   private hum!: GainNode;
+  private drive!: { level: GainNode; tones: OscillatorNode[] };
   private scan!: { level: GainNode; tone: OscillatorNode };
   private cutter!: Loop;
   private noise!: AudioBuffer;
@@ -92,6 +93,8 @@ export class Sound {
     this.cutter = this.loop(0, 'bandpass', 640, 5, this.hull);
     const level = this.gain(0, this.hull);
     this.rumble = { level, tones: [31, 31.7, 62.4].map((f, i) => this.tone(i === 2 ? 'sine' : 'triangle', f, this.gain(i === 2 ? 0.35 : 0.8, level))) };
+    const whine = this.gain(0, this.world);
+    this.drive = { level: whine, tones: [55, 82.6, 110.7].map((f, i) => this.tone(i ? 'sine' : 'triangle', f, this.gain(i ? 0.6 : 0.9, whine))) };
     this.hum = this.gain(0, this.world);
     for (const [f, v] of [[50, 0.5], [100, 0.3], [150, 0.09], [317, 0.025]]) this.tone('sine', f, this.gain(v, this.hum));
     const fan = this.loop(0, 'bandpass', 520, 0.5, this.hum);
@@ -155,6 +158,9 @@ export class Sound {
     }
     this.ease(this.scan.level.gain, s.scan === null ? 0 : 0.045 * (0.55 + 0.45 * Math.sin(now * 14)), 0.03);
     if (s.scan !== null) this.ease(this.scan.tone.frequency, 420 + 380 * s.scan, 0.1);
+    const j = s.jump;
+    this.ease(this.drive.level.gain, j === 0 ? 0 : j === 2 ? 0.16 : 0.03 + 0.12 * j, j ? 0.1 : 0.4);
+    this.drive.tones.forEach((t, i) => this.ease(t.frequency, [55, 82.6, 110.7][i] * (j === 2 ? 1.5 + 0.06 * Math.sin(now * (1.1 + i * 0.4)) : 1 + 2.6 * j * j), 0.12));
     this.ease(this.cutter.level.gain, s.cutting ? 0.7 + 0.2 * Math.sin(now * 37) : 0, 0.05);
     if (s.cutting) this.ease(this.cutter.filter.frequency, 640 + 160 * Math.sin(now * 2.3), 0.1);
     if (s.impact < 5 && now > this.warnAt) {
@@ -177,6 +183,8 @@ export class Sound {
       case 'lock': this.note(1175, 0, 0.05, 0.05, 'triangle'); this.note(1568, 0.07, 0.09, 0.05, 'triangle'); return;
       case 'scanned': [523, 659, 784, 1047].forEach((f, i) => this.note(f, i * 0.09, 0.35, 0.05)); return;
       case 'scoop': this.rush(700, 0.3, 1.1); this.note(330, 0.1, 0.25, 0.05); this.note(440, 0.3, 0.4, 0.05); return;
+      case 'leap': this.thud(38, 0.9, 1.6); this.rush(420, 0.55, 2.2); this.zap(180, 1400, 0.05, 0.7); return;
+      case 'arrive': this.thud(52, 0.8, 1.1); this.rush(900, 0.4, 1.4); this.note(294, 0.5, 0.8, 0.04); this.note(440, 0.7, 1.1, 0.04); return;
       case 'load': this.thud(130, 0.22, 0.14); this.rush(1300, 0.1, 0.12); return;
       case 'full': this.note(659, 0, 0.15, 0.06); this.note(880, 0.14, 0.4, 0.06); return;
       case 'clamp': this.thud(58, 0.7, 0.5); this.thud(92, 0.35, 0.18, 0.22); this.rush(2400, 0.10, 0.7, 0.35); return;

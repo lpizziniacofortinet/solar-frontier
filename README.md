@@ -1,13 +1,13 @@
 # Solar Frontier
 
-A 3D space flight game set in our Solar System, for desktop browsers. It takes its
+A 3D space flight game set in our Solar System and round the nearest stars, for desktop browsers. It takes its
 spirit from *Frontier: Elite II*: one small ship, a very large place, and no levels. You sit in a modelled
 cockpit, and everything the ship tells you is on its screens.
 
 All three planned phases are in: flying, navigation and a moving Solar System; five orbital stations and eight
 ports on the ground, docking and trading; and missions, ship upgrades, scanning and real orbits. The versions after that follow
-[docs/ROADMAP.md](docs/ROADMAP.md): sound and controllers, other ships and air, flying in by hand, mining and pilot ranks, then
-other ships, weapons and the law.
+[docs/ROADMAP.md](docs/ROADMAP.md): sound and controllers, other ships and air, flying in by hand, mining and pilot ranks,
+other traffic, weapons and the law, and then a hyperdrive and thirty other stars.
 
 ## Run it
 
@@ -169,6 +169,32 @@ Now and then a **distress call** comes in instead. Some ships need fuel (**B** w
 in: they take what is banned and fine you. Fines unpaid for five days, or an attack on an honest ship, make you **wanted**, and police then
 attack on sight. The **Pilot** page has your record, the combat rank and the button that pays.
 
+## Other stars
+
+A **hyperdrive** takes you out of the Solar System. Every yard fits one, on the **Ship** page, in three levels:
+
+| | Range in one jump | Price |
+| --- | --- | --- |
+| Mark 2 | 8 light-years | 9,000 cr |
+| Mark 3 | 10.5 light-years | 26,000 cr |
+| Mark 4 | 14 light-years | 70,000 cr |
+
+These are for the Wayfarer. The Pathfinder is lighter on its drive and jumps about a third further; the Atlas jumps less.
+
+1. Open the **Map** (**M**) and press **Stars** (or the right arrow). The ball shows how far one jump goes, lines drop to the plane of the Sun, and the
+   colours show who runs each system. The panel tells you what a system lives by, how dangerous it is, and what is cheap and dear there.
+2. Pick a star and press **Set course**. If it is too far for one jump, the way there is worked out, by places that sell fuel where it can be.
+3. Press **P**. The ship leaves its berth, moves clear of whatever is near, turns to the star and charges for ten seconds. **P** again, or your hand on the
+   controls, calls it off.
+
+A jump burns between 6% and 45% of the tank, and half a day goes by for each light-year. You come out about an hour or two from the main port. Now and then a jump goes wrong:
+you come out far from the star, or at another one, with some damage. A worn hull, the last bit of the range and a fight close by make that likelier.
+
+The stars, their places and their light are real. Their planets, stations and people are made up, always the same ones for everybody. You can scan, land, mine, trade and work there
+as at home. **Some systems have nobody in them, and no fuel.** If you are stuck in one, **B** calls a tanker, for a price.
+
+Goods differ more in price between stars than within a system, and the last line of each job board leads to another star.
+
 ## Landing and low flight
 
 Ports stand on Earth, the Moon, Mars, Mercury, Ceres, Europa, Callisto and Titan, with the same market, jobs and shipyard as
@@ -225,9 +251,9 @@ right arrows set the tonnes, **B** buys and **N** sells.
 | Travelling | |
 | --- | --- |
 | T | Target the ship, rock or world nearest the nose. Attackers come first |
-| P | Autopilot on / off |
+| P | Autopilot on / off. With a star as the destination: jump, or call the jump off |
 | F | Ask for clearance at a station within 10 km or a port. Again: let the computer fly in. Over open ground: land. Docked or landed: leave |
-| B | Mining laser on / off. On the ground: set up a rig, or load from it. Near a ship that wants something: help it, or pay |
+| B | Mining laser on / off. On the ground: set up a rig, or load from it. Near a ship that wants something: help it, or pay. Out of fuel at an empty star: call a tanker |
 | R | Scan the planet or moon you are at, a rock, or a ship's hold |
 | G | Enter or leave orbit |
 | J | Cruise: fly towards the nose as fast as is safe, or up to a targeted ship |
@@ -264,16 +290,16 @@ The help page also has three places to put a flight aside, and can write one to 
 
 ```
 src/
-  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, GameState, SaveSystem
+  core/    Engine (main loop), Simulation (flight and commands), TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, JumpDesk, GameState, SaveSystem
   sim/     OrbitalMechanics, SolarSystem, CelestialBody, Spacecraft, FlightPhysics,
            Navigation, Atmosphere, TimeControl, Stations, Economy, Inventory, Missions,
-           Approach, Asteroids, Rigs, Career, Traffic, Pilots. No Three.js and no DOM in here.
-  data/    Planets and moons, stations, goods, ships, weapons, upgrades, survey findings, bright stars, coastlines
+           Approach, Asteroids, Rigs, Career, Traffic, Pilots, Sector, Route. No Three.js and no DOM in here.
+  data/    Planets and moons, nearby stars, stations, goods, ships, weapons, upgrades, survey findings, bright stars, coastlines
   cockpit/ Cabin geometry and materials, head camera, displays, and what they show
   render/  Renderer, planet textures and shaders, sky, ships, cameras, asteroids, sighting marks, 3D map
   audio/   Every sound, made with Web Audio, and what calls for each
   ui/      Title and help page, keyboard, mouse and controller, number formats
-tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, docking by hand, mining, ranks, traffic, fights, the law, orbits, saves, cockpit sight lines, clear berths and pads
+tests/     Simulation tests: autopilot trips to every body and station, docking, trading, missions, ships, upgrades, air and scooping, docking by hand, mining, ranks, traffic, fights, the law, every other star, jumps, orbits, saves, cockpit sight lines, clear berths and pads
 docs/      Architecture and simulation reference
 ```
 
@@ -290,6 +316,8 @@ To add a ship, add its figures to `src/data/ships.ts`, its looks to `src/render/
 To add a station or a tradable good, add it to `src/data/stations.ts` or `src/data/commodities.ts`
 (every station needs a figure for every good). To add a planet or moon, add an entry to `src/data/bodies.ts` and a surface style to
 `src/render/PlanetBaker.ts`. Orbits, map, navigation and autopilot pick it up from there.
+
+To add a star, add a line to `src/data/catalogue.ts`. Its planets and stations follow from its name, its light and who lives there.
 
 ## Credits
 

@@ -1,5 +1,4 @@
 import { COMMODITIES } from '../data/commodities';
-import { STATIONS } from '../data/stations';
 import type { CelestialBody } from './CelestialBody';
 import {
   type Quat, type Vec3, add, addScaled, clamp, conjugate, cross, dot, fromUnitVectors, length, lerp, lookAlong, multiply, normalize, perpendicular, rotate, scale, sub, vec,
@@ -91,11 +90,11 @@ const HAULERS = ['wayfarer', 'wayfarer', 'packhorse', 'packhorse', 'swallow', 'p
 export interface Sailing { id: string; kind: 'trader' | 'patrol'; specId: string; from: string | null; to: string | null; good: string | null; share: number; slot: number; phase: number }
 
 /** The ships that are about at a place: who, and how many seconds into their visit. */
-export function sailingsAt(place: CelestialBody, time: number): Sailing[] {
+export function sailingsAt(place: CelestialBody, time: number, ports: string[]): Sailing[] {
   const out: Sailing[] = [], port = place.kind === 'port';
   for (let slot = 0; slot < (port ? 2 : 4); slot++) {
     const seed = `${place.id}.${slot}`, period = 860 + slot * 130, at = time / period + hash(seed), n = Math.floor(at), id = `t.${seed}.${n}`;
-    const others = STATIONS.map((s) => s.body.id).filter((s) => s !== place.id);
+    const others = ports.filter((s) => s !== place.id);
     out.push({
       id, kind: 'trader', slot, specId: pick(port ? HAULERS.slice(0, 6) : HAULERS, `${id}.ship`), from: pick(others, `${id}.from`), to: pick(others, `${id}.to`),
       good: pick(COMMODITIES.filter((c) => !c.legalAt), `${id}.good`).id, share: 0.3 + 0.7 * hash(`${id}.share`), phase: (at - n) * period,

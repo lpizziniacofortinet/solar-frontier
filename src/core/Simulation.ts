@@ -27,10 +27,13 @@ import { isSolid, portSites } from '../sim/Terrain';
 import { DOCKING_RANGE, DOCKING_SPEED, DOCK_DISTANCE, dockingAxis, dockingGuidance } from '../sim/Stations';
 import { courseTo, guide, shipGlobal, shipGlobalVelocity, tripFuel } from '../sim/Navigation';
 import type { CelestialBody } from '../sim/CelestialBody';
+import { starNamed } from '../data/catalogue';
+import { chartOf, starOf } from '../sim/Sector';
 import { type Ephemeris, SolarSystem } from '../sim/SolarSystem';
 import { LIMP, SPACECRAFT, specOf, noseOf } from '../sim/Spacecraft';
 import { warpLimit } from '../sim/TimeControl';
 import { FleetDesk } from './FleetDesk';
+import { JumpDesk } from './JumpDesk';
 import { JobDesk } from './JobDesk';
 import { MinerDesk } from './MinerDesk';
 import { SurveyDesk } from './SurveyDesk';
@@ -84,6 +87,7 @@ export class Simulation {
   readonly surveyor = new SurveyDesk(this);
   readonly miner = new MinerDesk(this);
   readonly fleet = new FleetDesk(this);
+  readonly drive = new JumpDesk(this);
   /** Controls after the station and the edge of the system have had their say. */
   private applied: ControlInput = neutralControls();
   /** Messages for the interface, which empties the list as it shows them. */
@@ -97,9 +101,25 @@ export class Simulation {
     this.previous = this.capture();
   }
 
-  /** Reject saves whose core frame or berth no longer exists, and clear stale optional references. */
+  /** Reject saves whose core frame or berth no longer exists, and clear stale optional references. Goes to the star of the save. */
   private sanitize(s: GameState): boolean {
     const { system } = this;
+    if (!starNamed(s.system)) return false;
+    const before = system.id;
+    if (s.system !== before) system.enter(s.system);
+    if (this.fits(s)) return true;
+    if (system.id !== before) system.enter(before);
+    return false;
+  }
+
+  private fits(s: GameState): boolean {
+    const { system } = this;
+    // Places that the save speaks of are on the charts of other stars too.
+    for (const id of [...s.visited, ...Object.keys(s.surveys)]) if (starNamed(starOf(id))) chartOf(starOf(id));
+    const known = (id: string) => !!starNamed(starOf(id)) && system.knows(id);
+    s.missions.active = s.missions.active.filter((m) => [m.from, m.to, ...m.stops].every(known));
+    if (s.star && !starNamed(s.star)) s.star = null;
+    if (s.jump && !starNamed(s.jump.to)) s.jump = null;
     if (!system.has(s.ship.refId) || !SPACECRAFT[s.ship.specId]) return false;
     if (s.docked && !system.has(s.docked)) return false;
     if (s.landed && !system.has(s.landed.bodyId)) return false;
@@ -107,7 +127,7 @@ export class Simulation {
     if (s.docking && !system.has(s.docking.stationId)) s.docking = null;
     if (s.clearance && !system.has(s.clearance)) s.clearance = null;
     if (s.rock && !rockAt(s.rock)) s.rock = null;
-    s.rigs = s.rigs.filter((r) => system.has(r.bodyId));
+    s.rigs = s.rigs.filter((r) => known(r.bodyId));
     s.craft = s.craft.filter((c) => SPACECRAFT[c.ship?.specId] && c.ship.refId === s.ship.refId);
     if (s.contact && !s.craft.some((c) => c.id === s.contact)) s.contact = null;
     if (s.scan && !system.has(s.scan.bodyId) && s.scan.bodyId !== s.rock) s.scan = null;
@@ -118,6 +138,7 @@ export class Simulation {
 
   private newState(): GameState {
     const state = createState(START_TIME);
+    if (this.system.id !== state.system) this.system.enter(state.system);
     this.placeNear(state, 'earth');
     return state;
   }
@@ -159,6 +180,27 @@ export class Simulation {
     ship.attitude = lookAlong(rotate(fromAxisAngle(vec(0, 1, 0), 0.3), scale(direction, -1)));
   }
 
+  /** Leave this star behind and be at another. Whatever was near stays there. */
+  travel(starId: string): void {
+    const { state } = this;
+    this.fleet.clear();
+    this.miner.select(null);
+    state.gone = {};
+    state.targetId = state.autopilot = state.scan = state.clearance = state.docking = null;
+    state.cruise = state.stopping = state.circling = false;
+    state.system = starId;
+    state.cloud = null;
+    this.system.enter(starId);
+    this.eph = this.system.ephemeris(state.time);
+    this.air = stillAir();
+  }
+
+  /** Set course for a place: here, or by way of its star. */
+  goTo(id: string): void {
+    if (this.system.has(id)) return this.setTarget(id);
+    this.drive.setCourse(starOf(id));
+  }
+
   // --- Commands -----------------------------------------------------------
 
   setTarget(id: string | null): void {
@@ -169,6 +211,7 @@ export class Simulation {
     if (state.targetId === id) return;
     if (state.docking) state.docking.thenAutopilot = false;
     if (state.autopilot) this.disengage('Autopilot off: destination changed');
+    if (state.jump && id) this.drive.cancel();
     state.targetId = id;
     if (id) {
       state.guide.target = true;
@@ -179,6 +222,8 @@ export class Simulation {
   toggleAutopilot(): void {
     const { state } = this;
     if (state.autopilot) return this.disengage('Autopilot off');
+    if (state.jump) return this.drive.cancel();
+    if (state.star && (!state.targetId || (this.system.has(state.targetId) && this.system.get(state.targetId).isNear(distance(shipGlobal(state, this.eph), this.eph.position[state.targetId]))))) return this.drive.begin();
     if (!state.targetId) return this.say('Choose a destination first (Tab or M)', 'warn');
     const target = this.system.get(state.targetId);
     const gap = distance(shipGlobal(state, this.eph), this.eph.position[target.id]);
@@ -230,6 +275,7 @@ export class Simulation {
   stop(): void {
     const { state } = this;
     if (state.docked || state.landed || state.docking?.phase === 'launch') return;
+    if (state.jump) return this.drive.cancel();
     if (state.docking) return this.dockOrLaunch();
     if (state.autopilot) this.disengage('Autopilot off');
     state.cruise = state.circling = false;
@@ -254,6 +300,7 @@ export class Simulation {
   dockOrLaunch(): void {
     const { state, system } = this;
     if (state.docked || state.landed) return this.launch();
+    if (state.jump) this.drive.cancel();
     if (state.docking) {
       if (state.docking.phase === 'launch') return;
       const { site, stationId } = state.docking, byHand = !!state.clearance;
@@ -459,6 +506,9 @@ export class Simulation {
 
   tick(): void {
     const { state } = this;
+    if (this.drive.step(TICK)) { this.previous = this.capture(); return; }
+    // Coming out at another star, there is nothing to blend with.
+    if (state.jump?.phase === 'tunnel') { this.previous = this.capture(); return; }
     this.previous = this.capture();
     const held = this.berth;
     const input = held ? neutralControls() : { ...this.input };
@@ -472,6 +522,7 @@ export class Simulation {
     const steering = Math.abs(input.pitch) + Math.abs(input.yaw) + Math.abs(input.roll) > 0.15;
 
     if (state.autopilot && (input.thrust !== 0 || steering)) this.disengage('Autopilot off: manual control');
+    if (state.jump && (input.thrust !== 0 || steering)) this.drive.cancel();
     if (input.thrust !== 0) {
       state.stopping = state.circling = false;
       if (state.cruise) { state.cruise = false; this.say('Cruise off'); }
@@ -483,7 +534,7 @@ export class Simulation {
 
     // Steering by hand lets go of a ship that cruise was following.
     if (state.cruise && steering && this.fleet.contact) { state.cruise = false; this.say('Cruise off'); }
-    if (!state.autopilot && !held && !state.circling && !(state.cruise && this.fleet.contact)) stepAttitude(state.ship, input, state.assist, TICK);
+    if (!state.autopilot && !state.jump && !held && !state.circling && !(state.cruise && this.fleet.contact)) stepAttitude(state.ship, input, state.assist, TICK);
     const near = state.assist && !steering ? this.closeIn : null;
     if (near) carry(state.ship, straighten(state.ship, near, TICK));
     this.level(input);
@@ -530,7 +581,7 @@ export class Simulation {
   private isParked(): boolean {
     const { state } = this;
     if (state.docked || state.landed) return true;
-    return state.assist && !state.docking && !state.autopilot && !state.cruise
+    return state.assist && !state.docking && !state.autopilot && !state.cruise && !state.jump
       && !state.circling && this.applied.thrust === 0 && !this.applied.slide && !this.applied.lift && length(this.drift) < 1e-9;
   }
 
@@ -584,6 +635,10 @@ export class Simulation {
         this.say(`Arrived at ${place.name}${place.isStation && !docks ? `. Press F for clearance.` : ''}`, 'good');
         if (docks) this.useComputer();
       }
+    } else if (state.jump) {
+      const s = this.drive.steer(dt);
+      dv = s.dv;
+      heading = s.heading;
     } else if (state.cruise && this.fleet.contact) {
       // Cruise comes up to a ship that was picked, stops beside it and keeps up with it.
       const other = this.fleet.contact.ship, to = sub(other.position, ship.position), d = length(to), gap = d - 0.3;
@@ -830,7 +885,7 @@ export class Simulation {
   /** Stop a ship that is leaving the Solar System, so that nobody gets lost in the dark. */
   private holdInside(): void {
     const { state } = this;
-    if (state.autopilot || this.berth || state.stopping || state.cruise || state.circling) return;
+    if (state.autopilot || state.jump || this.berth || state.stopping || state.cruise || state.circling) return;
     if (length(state.ship.velocity) < 0.5 || !this.leavingSystem) return;
     state.stopping = true;
     this.say('Edge of charted space: stopping. Pick a destination and press P to return.', 'warn');
@@ -942,7 +997,7 @@ export class Simulation {
     state.cargo = {};
     // Freight and passengers do not survive the loss of the ship, but other jobs go on.
     for (const m of state.missions.active.filter((j) => berth(j) > 0)) this.jobs.end(m, false);
-    state.scan = state.autopilot = null;
+    state.scan = state.autopilot = state.jump = null;
     state.clearance = state.rock = state.drill = null;
     state.rigsAboard = 0;
     state.career.shipsLost++;

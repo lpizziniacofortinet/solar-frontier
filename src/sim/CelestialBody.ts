@@ -1,4 +1,5 @@
 import { AU, LOCAL_SCALE, SUN_SCALE } from './constants';
+import type { Look } from '../data/looks';
 import {
   type Quat, type Vec3, conjugate, fromAxisAngle, fromUnitVectors, multiply, rotate, vec,
 } from './math';
@@ -37,6 +38,10 @@ export interface BodyDefinition {
   site?: [number, number];
   /** Semi-major axis is in AU for planets and in real km for moons. */
   orbit?: OrbitDefinition;
+  /** How a made-up world is painted; and which design a station of another star follows, in whose colours. */
+  look?: Look;
+  design?: string;
+  paint?: { hull: number; trim: number; accent: number };
   note: string;
 }
 

@@ -1,9 +1,11 @@
 import { COMMODITIES, commodity } from '../data/commodities';
-import { STATIONS, station } from '../data/stations';
+import { station } from '../data/stations';
+import { STARS } from '../data/catalogue';
 import { SURVEYS } from '../data/surveys';
 import { distance } from './math';
 import { travelTime } from './Navigation';
 import { hash, pick } from './random';
+import { chartOf, lightYears, starOf } from './Sector';
 import type { Ephemeris, SolarSystem } from './SolarSystem';
 import { WAYFARER } from './Spacecraft';
 import { nameFor } from './Traffic';
@@ -70,7 +72,7 @@ export const payFor = (m: Mission, reputation: number): number => Math.round((m.
 
 const HOUR = 3600;
 /** Each place on the board: the kinds of job it holds, and the standing it asks for. */
-const SLOTS: { kinds: MissionKind[]; standing: number }[] = [
+const SLOTS: { kinds: MissionKind[]; standing: number; far?: boolean }[] = [
   { kinds: ['delivery'], standing: 0 },
   { kinds: ['passengers'], standing: 0 },
   { kinds: ['collection'], standing: 0 },
@@ -82,6 +84,7 @@ const SLOTS: { kinds: MissionKind[]; standing: number }[] = [
   { kinds: ['rescue'], standing: 0 },
   { kinds: ['bounty'], standing: 0 },
   { kinds: ['escort', 'bounty'], standing: 12 },
+  { kinds: ['delivery', 'passengers'], standing: 0, far: true },
 ];
 
 /** Autopilot time between two places for an unimproved ship, with docking. */
@@ -93,19 +96,41 @@ const between = (low: number, high: number, seed: string): number => low + Math.
 
 /** The jobs on a station's board at a given time. */
 export function offersAt(system: SolarSystem, from: string, time: number): Mission[] {
-  return SLOTS.map(({ kinds, standing }, slot) => {
+  return SLOTS.map(({ kinds, standing, far }, slot) => {
     // Places change at different times, so the board is never swept clean at once.
     const period = (40 + slot * 7) * HOUR;
     const n = Math.floor(time / period + hash(`${from}.${slot}`));
     const id = `${from}.${slot}.${n}`;
     const eph = system.ephemeris((n - hash(`${from}.${slot}`)) * period);
+    if (far) return makeFar(system, id, from, pick(kinds, `${id}.kind`));
     return makeOffer(system, eph, id, from, pick(kinds, `${id}.kind`), standing);
   });
 }
 
+/** Work that leads to another star. */
+function makeFar(system: SolarSystem, id: string, from: string, kind: MissionKind): Mission {
+  const near = STARS.filter((s) => s.people && s.id !== system.id).sort((a, b) => lightYears(system.id, a.id) - lightYears(system.id, b.id)).slice(0, 4);
+  const goal = pick(near, `${id}.star`), ly = lightYears(system.id, goal.id), places = chartOf(goal.id).stations, to = pick(places.slice(0, 6), `${id}.to`).body.id;
+  const m: Mission = { id, kind, from, to, good: null, tonnes: 0, passengers: 0, stops: [], reward: 0, allowance: Math.ceil(ly * 30 + 96) * HOUR, honour: 6, standing: 0 };
+  if (kind === 'delivery') {
+    m.good = pick(['electronics', 'medical', 'science', 'machinery', 'food'], `${id}.good`);
+    m.tonnes = between(4, 14, `${id}.t`);
+    m.reward = round((900 + 420 * ly) * (0.7 + m.tonnes / 14));
+  } else {
+    m.passengers = between(1, 5, `${id}.p`);
+    m.reward = round((500 + 240 * ly) * (m.passengers + 1) * 0.7);
+  }
+  return m;
+}
+
+/** Whether a job ends at another star than the one it was given at. */
+export const isFar = (m: Mission): boolean => starOf(m.to) !== starOf(m.from);
+
 function makeOffer(system: SolarSystem, eph: Ephemeris, id: string, from: string, kind: MissionKind, standing: number): Mission {
   const big = standing > 0;
-  const others = STATIONS.map((s) => s.body.id).filter((s) => s !== from);
+  const others = system.stations.map((s) => s.body.id).filter((s) => s !== from);
+  // A freighter can only be seen in to a station in orbit.
+  if (kind === 'escort' && !others.some((s) => station(s)!.body.kind === 'station')) kind = 'bounty';
   const m: Mission = {
     id, kind, from, to: pick(others, `${id}.to`), good: null, tonnes: 0, passengers: 0, stops: [],
     reward: 0, allowance: 0, honour: big ? 5 : 3, standing,
@@ -148,7 +173,7 @@ function makeOffer(system: SolarSystem, eph: Ephemeris, id: string, from: string
     }
     case 'survey': {
       m.to = from;
-      m.stops = [pick(Object.keys(SURVEYS).filter((b) => b !== 'earth'), `${id}.body`)];
+      m.stops = [pick(Object.keys(SURVEYS).filter((b) => b !== 'earth' && system.has(b)), `${id}.body`)];
       const out = tripTime(eph, from, m.stops[0]) / HOUR;
       m.reward = 380 + 480 * out + (big ? 700 : 0);
       m.allowance = (out * 4 + 12) * HOUR;

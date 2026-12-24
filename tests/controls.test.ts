@@ -62,7 +62,7 @@ describe('controller', () => {
 });
 
 describe('what can be heard', () => {
-  const quiet: Scene = { engine: 0, retro: 0, turn: [0, 0, 0], wind: 0, scan: null, cutting: false, mined: 0, approach: false, berth: null, autopilot: false, target: null, surveys: 0, fuel: 100, hull: 100, impact: Infinity, heat: 0, scooping: false };
+  const quiet: Scene = { engine: 0, retro: 0, turn: [0, 0, 0], wind: 0, scan: null, cutting: false, mined: 0, approach: false, berth: null, autopilot: false, target: null, surveys: 0, fuel: 100, hull: 100, impact: Infinity, heat: 0, scooping: false, jump: 0 };
   const change = (a: Partial<Scene>, b: Partial<Scene>, station = false) => cuesBetween({ ...quiet, ...a }, { ...quiet, ...b }, station);
   it('gives each event its sound', () => {
     expect(change({}, {})).toEqual([]);

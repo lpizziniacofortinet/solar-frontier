@@ -60,7 +60,7 @@ export class PortView {
   private readonly floor = floorLight();
 
   constructor(readonly body: CelestialBody, private readonly system: SolarSystem) {
-    this.design = PORT_DESIGNS[body.id] ?? PORT_DESIGNS.littrow;
+    this.design = PORT_DESIGNS[body.def.design ?? body.id] ?? PORT_DESIGNS.littrow;
     // The ground has its own shader, so the shadows on it are drawn as a sheet just above.
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(720, 720).rotateX(-Math.PI / 2).translate(0, 0.5, 0), new THREE.ShadowMaterial({ opacity: 0.55, depthWrite: false }));
     shade.receiveShadow = true;
@@ -81,7 +81,7 @@ export class PortView {
   private build(): void {
     const kit = new Kit(50), warm = new THREE.Color(0xfff0cf);
     this.design.draw(kit);
-    this.built = new Structure(this.group, kit, this.design.palette, true, LAMPS.map(([x, z]) => ({ at: [x, 13, z], color: warm, power: 11 })));
+    this.built = new Structure(this.group, kit, { ...this.design.palette, ...this.body.def.paint }, true, LAMPS.map(([x, z]) => ({ at: [x, 13, z], color: warm, power: 11 })));
     const soil = new THREE.Color(this.body.parent!.def.color).multiplyScalar(0.8), airy = !!this.body.parent!.def.atmosphere;
     // Wind carries the dust higher up the walls.
     this.built.around.uniforms.uSoil.value.set(soil.r, soil.g, soil.b, SOIL[this.body.parent!.id] ?? (airy ? 0.6 : 0.8));
@@ -92,6 +92,8 @@ export class PortView {
       this.floor.visible = true;
     };
   }
+
+  dispose(): void { this.built?.dispose(); this.floor.geometry.dispose(); this.floor.material.dispose(); }
 
   update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, seconds: number, light: Light, dt: number): void {
     const at = eph.position[this.body.id];

@@ -103,7 +103,7 @@ export class FleetDesk extends Desk {
       const axis = port ? normalize(sub(eph.position[place.id], eph.position[parent.id])) : dockingAxis(place);
       const centre = sub(eph.position[place.id], eph.position[ref]), carried = sub(eph.velocity[place.id], eph.velocity[ref]);
       const busy = port && (state.clearance === place.id || state.docked === place.id);
-      for (const s of sailingsAt(place, state.time)) {
+      for (const s of sailingsAt(place, state.time, this.system.stations.map((s) => s.body.id))) {
         if (state.gone[s.id] || state.craft.some((c) => c.id === s.id)) continue;
         const at = sailingPosition(s, place, axis, busy);
         if (!at) continue;
@@ -547,7 +547,7 @@ export class FleetDesk extends Desk {
     // New pilots are left in peace until they know their way.
     if (career.dockings + career.landings < 5) return;
     const target = system.get(targetId), sunward = length(sim.eph.position[targetId]) / AU, wild = target.kind !== 'star' && sunward > 2.2;
-    const roll = hash(trip), raid = (wild ? 0.32 : 0.12) * (state.cargo && this.worth ? 0.25 + 0.75 * Math.min(1, this.worth / 8000) : 0);
+    const roll = hash(trip), raid = Math.min(0.6, (wild ? 0.32 : 0.12) * system.star.danger) * (state.cargo && this.worth ? 0.25 + 0.75 * Math.min(1, this.worth / 8000) : 0);
     if (roll < raid) return this.ambush();
     if (roll > 0.9) this.distress(roll > 0.95);
   }

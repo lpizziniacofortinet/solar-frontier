@@ -7,6 +7,8 @@ export const AIR_SCALE = '0.006';
  * arrives without that colour: orange on Earth, and bluish under the red dust of Mars.
  */
 export const AIR = /* glsl */ `
+/** Colour of the star's light. */
+uniform vec3 uStar;
 /** What is left of sunlight at height \`high\` where the Sun stands at \`up\` (the sine of its height). */
 vec3 sunThrough(float high, float up, vec4 air) {
   float dip = up + sqrt(max(2.0 * high, 0.0));
@@ -14,7 +16,7 @@ vec3 sunThrough(float high, float up, vec4 air) {
   vec3 share = air.rgb / dot(air.rgb, vec3(0.3333));
   // The thick orange haze of Venus and Titan swallows blue instead of scattering it away.
   if (air.a > 0.99 && air.r > air.b) share = (1.0 / share) / dot(1.0 / share, vec3(0.3333));
-  return exp(-column * share * share * 1.15) * smoothstep(-0.10, 0.05, dip);
+  return uStar * exp(-column * share * share * 1.15) * smoothstep(-0.10, 0.05, dip);
 }
 /**
  * Light scattered by the air along a ray that starts inside it. Returns the colour and how much of

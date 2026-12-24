@@ -18,7 +18,7 @@ export class StationView {
   private readonly parts: Structure[] = [];
 
   constructor(readonly body: CelestialBody) {
-    this.design = STATION_DESIGNS[body.id] ?? STATION_DESIGNS.meridian;
+    this.design = STATION_DESIGNS[body.def.design ?? body.id] ?? STATION_DESIGNS.meridian;
     this.group.add(this.wheel, this.counter);
     this.group.scale.setScalar(0.001);
     const q = body.tilt;
@@ -26,10 +26,12 @@ export class StationView {
   }
 
   private build(): void {
-    const [still, spin, counter] = [new Kit(60), new Kit(60), new Kit(60)], { palette } = this.design;
+    const [still, spin, counter] = [new Kit(60), new Kit(60), new Kit(60)], palette = { ...this.design.palette, ...this.body.def.paint };
     this.design.draw(still, spin, counter);
     this.parts.push(new Structure(this.group, still, palette, false), new Structure(this.wheel, spin, palette, false), new Structure(this.counter, counter, palette, false));
   }
+
+  dispose(): void { for (const part of this.parts) part.dispose(); }
 
   /** The wheel turns on real time, so it never becomes a blur when time is accelerated. */
   update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, seconds: number, light: Light, dt: number): void {

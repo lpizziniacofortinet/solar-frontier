@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { EARTH_LAND } from '../data/earthLand';
+import type { Style } from '../data/looks';
+import type { CelestialBody } from '../sim/CelestialBody';
+import { LAND_HEIGHT, LAND_WIDTH, landField } from '../sim/Terrain';
 import { NOISE, UV_TO_DIR } from './glsl';
 
 const STYLES = [
   'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune',
   'moon', 'phobos', 'deimos', 'europa', 'ganymede', 'callisto', 'titan', 'enceladus', 'ceres',
 ];
+/** Made-up worlds are painted by kind, with colours and a seed of their own. */
+const MADE_UP: Style[] = ['rock', 'desert', 'ocean', 'ice', 'lava', 'shroud', 'giant'];
+const CLOUDS = 99;
 
 /**
  * Colour is stored sRGB-encoded in rgb. Alpha is height, used for relief shading;
@@ -16,6 +22,7 @@ precision highp float;
 precision highp int;
 varying vec2 vUv;
 uniform sampler2D uLand;
+uniform vec3 uDark, uLight, uAccent, uTurn; uniform float uDetail; uniform int uSeed;
 ${NOISE}
 ${UV_TO_DIR}
 
@@ -63,7 +70,7 @@ void main() {
     vec3 q = p;
     float eyes = 0.0;
     for (int i = 0; i < 16; i++) {
-      vec3 h = hash3(ivec3(i, 3, 11)); float side = i % 2 == 0 ? 1.0 : -1.0;
+      vec3 h = hash3(ivec3(i, 3, 11 + uSeed)); float side = i % 2 == 0 ? 1.0 : -1.0;
       float la = side * (0.42 + 0.55 * h.x), lo = h.y * 6.2832, size = 0.13 + 0.17 * h.z;
       vec3 c = vec3(cos(la) * cos(lo), sin(la), cos(la) * sin(lo));
       float d = length(p - c) / size, turn = side * 3.4 * exp(-d * 1.5);
@@ -74,9 +81,9 @@ void main() {
       float angle = atan(dot(away, cross(c, e)), dot(away, e));
       eyes += (0.20 * exp(-d * d * 1.4) + 0.13 * exp(-d * 1.1) * sin(angle * 2.0 * side + log(d + 0.05) * 5.0)) * smoothstep(0.03, 0.12, d);
     }
-    vec3 w = vec3(fbm(q * 2.2, 5), fbm(q * 2.2 + 9.0, 5), fbm(q * 2.2 + 17.0, 5)) - 0.5;
+    vec3 w = vec3(fbm(q * 2.2 + float(uSeed), 5), fbm(q * 2.2 + 9.0, 5), fbm(q * 2.2 + 17.0, 5)) - 0.5;
     float belt = 0.11 * cos(lat * 6.0) - 0.05 * exp(-pow((abs(lat) - 0.42) * 6.0, 2.0)) + 0.05 * smoothstep(0.7, 1.2, abs(lat));
-    float bank = fbm(q * vec3(2.6, 4.6, 2.6) + w * 1.1 + 5.0, 9) + belt + eyes;
+    float bank = fbm(q * vec3(2.6, 4.6, 2.6) + w * 1.1 + 5.0 + float(uSeed), 9) + belt + eyes;
     float streaks = ridged(q * vec3(6.0, 15.0, 6.0) + w * 5.0 + 30.0, 6);
     float thick = smoothstep(0.52, 0.76, bank), thin = smoothstep(0.44, 0.66, bank) * smoothstep(0.55, 0.85, streaks);
     // Fair-weather cloud over the tropics: fields of small puffs.
@@ -251,6 +258,85 @@ void main() {
     h += 0.16 * exp(-pow((bowl - 1.0) * 7.0, 2.0)) - 0.16 * smoothstep(1.0, 0.7, bowl);
     vec2 fresh = craters(p, 22.0, 0.18);
     col = mix(col, vec3(0.93, 0.94, 0.95), clamp(smoothstep(1.3, 0.5, salt) * 0.9 + clamp(fresh.y, 0.0, 1.0) * 0.4, 0.0, 1.0));
+#elif STYLE >= 20
+    // Made-up worlds. The pattern is looked up on a globe turned some other way for each.
+    float c1 = cos(uTurn.x), s1 = sin(uTurn.x), c2 = cos(uTurn.y), s2 = sin(uTurn.y);
+    vec3 q = vec3(c1 * p.x + s1 * p.z, p.y, c1 * p.z - s1 * p.x); q = vec3(q.x, c2 * q.y - s2 * q.z, s2 * q.y + c2 * q.z);
+    vec3 off = uTurn * 3.0;
+    vec3 drift = vec3(fbm(q * 2.4 + off, 5), fbm(q * 2.4 + 7.0, 5), fbm(q * 2.4 + 15.0 + off, 5)) - 0.5;
+#if STYLE == 20 // bare rock
+    vec4 r = rocky(q, uDark, uLight, 4.5 + 3.5 * uDetail, 0.45 + 0.3 * uDetail, 0.9); col = r.rgb; h = r.a;
+    // Old lava has filled the lowlands of some.
+    float mare = smoothstep(0.50, 0.60, fbm(q * 1.9 + off, 7) + 0.08 * (uDetail - 0.5));
+    col = mix(col, uDark * (0.85 + 0.35 * fbm(q * 20.0, 4)), mare * 0.75); h = mix(h, 0.5, mare * 0.6);
+    vec2 fresh = craters(q, 9.0, 0.10); col = mix(col, uAccent * 1.1, clamp(fresh.y, 0.0, 1.0) * 0.6);
+#elif STYLE == 21 // dust and dry sea beds
+    float n = fbm(q * 2.0 + off, 8), m = fbm(q * 2.7 + drift * 1.6 + 12.0, 9), fine = fbm(q * 17.0 + drift * 3.0, 6);
+    col = mix(mix(uDark, uLight, 0.55), uLight, smoothstep(0.25, 0.75, n * 0.75 + fine * 0.25));
+    float dust = fbm(vec3(q.x * 6.0, q.y * 20.0, q.z * 6.0) + drift * 6.0, 6);
+    float dark = smoothstep(0.47, 0.62, m) * (0.35 + 0.65 * smoothstep(0.62, 0.38, dust));
+    col = mix(col, uDark * (0.8 + 0.5 * fine), dark * 0.85);
+    vec2 c = craterField(q, 9.0, 0.35) + craters(q, 60.0, 0.4) * 0.35; col *= 1.0 + c.x * 0.13;
+    // Long canyons where the crust has pulled apart.
+    float cut = pow(1.0 - abs(noise(q * 2.3 + drift * 0.8 + off) * 2.0 - 1.0), 30.0) * smoothstep(0.45, 0.6, fbm(q * 2.0 + 41.0, 4));
+    col = mix(col, uDark * 0.7, clamp(cut * 1.2, 0.0, 0.85));
+    h = clamp(0.5 + c.x * 0.12 + (n - 0.5) * 0.4 + (ridged(q * 7.0 + drift * 2.0, 7) - 0.6) * 0.2 - cut * 0.3, 0.0, 1.0);
+    float cap = smoothstep(1.30, 1.36, abs(lat) + (m - 0.5) * 0.3 - 0.12 * uDetail);
+    col = mix(col, uAccent, cap); h += cap * 0.08;
+#elif STYLE == 22 // seas and living land
+    vec2 wob = (vec2(fbm(p * 22.0, 5), fbm(p * 22.0 + 31.0, 5)) - 0.5) * vec2(0.010 / max(cos(lat), 0.2), 0.020);
+    float land = smoothstep(0.42, 0.58, texture2D(uLand, vUv + wob).r), shelf = texture2D(uLand, vUv + wob * 0.5, 3.0).r;
+    float n = fbm(q * 4.0 + off, 7), fine = fbm(q * 26.0, 5), mount = pow(ridged(q * 5.0 + off, 6), 3.0), al = abs(lat) + (n - 0.5) * 0.35;
+    vec3 green = mix(uDark, uDark * 1.7 + 0.03, fine), sand = mix(uLight * 0.82, uLight * 1.05, fine);
+    float dry = smoothstep(0.10, 0.30, abs(lat)) * (1.0 - smoothstep(0.55, 0.8, abs(lat))) * smoothstep(0.62 - 0.25 * uDetail, 0.75 - 0.2 * uDetail, n + 0.1);
+    vec3 ground = mix(green, sand, dry);
+    ground = mix(ground, mix(uDark, vec3(0.38, 0.38, 0.30), 0.6), smoothstep(0.75, 1.0, al));
+    ground = mix(ground, vec3(0.42, 0.36, 0.30), smoothstep(0.4, 0.75, mount) * 0.7);
+    ground = mix(ground, vec3(0.90, 0.93, 0.95), smoothstep(1.10, 1.22, al));
+    vec3 sea = mix(uAccent, uAccent * 2.2 + vec3(0.0, 0.10, 0.10), smoothstep(0.05, 0.7, shelf));
+    sea = mix(sea, vec3(0.82, 0.88, 0.92), smoothstep(1.28, 1.36, al));
+    col = mix(sea, ground, land); h = land > 0.5 ? 0.45 + 0.5 * mount : 0.1;
+#elif STYLE == 23 // ice crossed by cracks
+    float n = fbm(q * 3.0 + off, 6); vec2 c = craterField(q, 6.0, 0.30 * uDetail);
+    col = mix(uDark, uLight, smoothstep(0.28, 0.62, n)) * (1.0 + c.x * 0.08);
+    vec3 w = q + 0.14 * drift;
+    float web = pow(1.0 - abs(noise(w * 4.0 + off) * 2.0 - 1.0), 24.0) + 0.7 * pow(1.0 - abs(noise(w * 9.0 + 8.0) * 2.0 - 1.0), 20.0) + 0.4 * pow(1.0 - abs(noise(w * 23.0 + 3.0) * 2.0 - 1.0), 14.0);
+    float chaos = smoothstep(0.56, 0.68, fbm(q * 3.6 + 30.0 + off, 7));
+    col = mix(col, mix(uAccent, uDark, 0.5), chaos * 0.45); col = mix(col, uAccent, clamp(web * (0.75 - 0.3 * uDetail), 0.0, 0.85));
+    h = clamp(0.55 + c.x * 0.15 - web * 0.12 + chaos * (fbm(q * 60.0, 4) - 0.5) * 0.35, 0.0, 1.0);
+#elif STYLE == 24 // a crust that floats on fire
+    float n = fbm(q * 3.0 + off, 7), fine = fbm(q * 24.0 + drift * 4.0, 6); vec2 c = craterField(q, 8.0, 0.2);
+    col = mix(uDark, uLight, smoothstep(0.3, 0.75, n * 0.6 + fine * 0.4)) * (1.0 + c.x * 0.12);
+    vec3 w = q + 0.22 * drift;
+    float cracks = pow(1.0 - abs(noise(w * 6.0 + off) * 2.0 - 1.0), 16.0) + 0.6 * pow(1.0 - abs(noise(w * 15.0) * 2.0 - 1.0), 14.0);
+    float pools = smoothstep(0.62, 0.70, fbm(q * 5.0 + 50.0 + off, 6));
+    float hot = clamp(cracks * smoothstep(0.38, 0.6, fbm(q * 2.4 + 9.0 + off, 5)) + pools * (0.5 + 0.7 * fine), 0.0, 1.0);
+    col = mix(col, mix(uAccent * vec3(0.8, 0.5, 0.4), uAccent + vec3(0.0, 0.25, 0.08), hot), smoothstep(0.1, 0.6, hot));
+    // Heights near the top mark what glows by itself.
+    h = mix(clamp(0.5 + c.x * 0.15 + (n - 0.5) * 0.4, 0.0, 0.85), 0.9 + 0.1 * hot, smoothstep(0.25, 0.6, hot));
+#elif STYLE == 25 // cloud from pole to pole
+    vec3 k = p; k.y += 0.28 * abs(p.y) * fbm(p * 1.5 + off, 3);
+    float n = fbm(vec3(k.x * 1.4, k.y * (4.0 + 3.0 * uDetail), k.z * 1.4) + 1.6 * fbm(p * 2.0 + off, 5) + off, 7);
+    col = mix(uDark, uLight, smoothstep(0.25, 0.75, n)); h = 0.5;
+#else // a giant's belts and storms
+    float rows = 13.0 + 14.0 * uDetail, shear = sin(lat * rows + off.x);
+    vec3 f = vec3(p.x, p.y * 3.0, p.z) + off;
+    float a1 = fbm(f * 5.0, 6) - 0.5, a2 = fbm(f * 11.0 + a1 * 2.5, 6) - 0.5;
+    float place = mix(-0.6, 0.6, fract(off.y)), size = 0.08 + 0.10 * fract(off.z * 1.7), storm = spot(p, off.x * 57.0, degrees(place), vec2(size * 2.0, size));
+    float y = lat + a1 * 0.05 + a2 * 0.035 * (0.6 + 0.4 * shear) + 0.05 * exp(-storm * storm * 0.6) * sin(storm * 6.0);
+    float bands = 0.5 + 0.5 * sin(y * rows + 1.2 * sin(y * 8.0 + off.y) + off.x);
+    float fine = fbm(vec3(p.x * 3.5, y * 60.0, p.z * 3.5) + a2 * 4.0, 7), threads = ridged(vec3(p.x * 7.0, y * 46.0, p.z * 7.0) + a2 * 7.0, 6);
+    col = mix(mix(uDark, uLight, 0.45), uLight, smoothstep(0.1, 0.9, bands * 0.55 + fine * 0.5));
+    float belt = smoothstep(0.35, 0.75, fbm(vec3(off.x, y * 6.0, 1.0), 4)) * (1.0 - smoothstep(0.7, 1.1, abs(lat)));
+    col = mix(col, mix(uDark, uAccent, 0.35 * fine), belt * (0.35 + threads * 0.5));
+    for (int i = 0; i < 14; i++) {
+      vec3 e = hash3(ivec3(i, 5, uSeed)); float row = (e.x - 0.5) * 1.8;
+      float o = spot(p + 0.006 * a2, e.y * 360.0, degrees(row), vec2(0.032, 0.019) * (0.6 + e.z));
+      col = mix(col, i % 3 == 0 ? uDark * 0.8 : uLight * 1.05, smoothstep(1.0, 0.55, o) * 0.7);
+    }
+    col = mix(col, mix(uDark, uLight, 0.4 + 0.3 * fbm(p * 13.0 + a2 * 4.0, 6)), smoothstep(0.85, 1.25, abs(lat)) * 0.8);
+    col = mix(col, uLight, smoothstep(1.45, 1.1, storm) * 0.6); col = mix(col, uAccent * (0.85 + 0.35 * fine), smoothstep(1.02, 0.86, storm)); h = 0.5;
+#endif
 #else // Enceladus
     float n = fbm(p * 3.0, 6); vec2 c = craterField(p, 6.0, 0.35 * smoothstep(-0.2, 0.5, p.y));
     col = mix(vec3(0.80, 0.86, 0.90), vec3(0.97, 0.98, 0.99), n) * (1.0 + c.x * 0.08);
@@ -261,7 +347,21 @@ void main() {
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(h, 0.0, 1.0));
 }`;
 
-/** Draws every planet's surface once at start-up on the GPU, so nothing is downloaded. */
+/** The coasts that the ground of such a world follows too. */
+function madeUpLand(id: string): THREE.DataTexture {
+  const t = new THREE.DataTexture(landField(id), LAND_WIDTH, LAND_HEIGHT, THREE.RedFormat);
+  t.wrapS = THREE.RepeatWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** A finished picture of a world. `free` gives its memory back. */
+export interface Painted { map: THREE.Texture; texel: number; free: () => void }
+
+/** Draws every planet's surface once, on arrival, on the GPU, so nothing is downloaded. */
 export class PlanetBaker {
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly scene = new THREE.Scene();
@@ -278,10 +378,12 @@ export class PlanetBaker {
     this.scene.add(this.quad);
   }
 
-  bake(id: string, isMoon: boolean, clouds = false): THREE.Texture {
+  bake(body: CelestialBody, clouds = false): Painted {
+    const { id, def: { look } } = body, isMoon = body.kind === 'moon';
     const width = clouds
       ? Math.min(this.width * 2, this.renderer.capabilities.maxTextureSize)
       : isMoon && id !== 'moon' ? this.width / 2 : this.width;
+    const turn = look ? [0.13, 0.29, 0.41].map((k) => (look.seed * k) % 6.28) : [0, 0, 0], land = look?.style === 'ocean' && !clouds ? madeUpLand(id) : null, [dark, light, accent] = look?.colors ?? [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
     const target = new THREE.WebGLRenderTarget(width, width / 2, {
       depthBuffer: false, generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
@@ -289,8 +391,11 @@ export class PlanetBaker {
     });
     // One small shader per world compiles far faster than a single shader with every branch.
     this.quad.material = new THREE.ShaderMaterial({
-      defines: { STYLE: clouds ? 99 : STYLES.indexOf(id) },
-      uniforms: { uLand: { value: this.land } },
+      defines: { STYLE: clouds ? CLOUDS : look ? 20 + MADE_UP.indexOf(look.style) : STYLES.indexOf(id) },
+      uniforms: {
+        uLand: { value: land ?? this.land }, uSeed: { value: look?.seed ?? 0 }, uTurn: { value: new THREE.Vector3(...turn) }, uDetail: { value: look?.detail ?? 0 },
+        uDark: { value: new THREE.Vector3(...dark) }, uLight: { value: new THREE.Vector3(...light) }, uAccent: { value: new THREE.Vector3(...accent) },
+      },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: FRAGMENT,
       depthTest: false, depthWrite: false,
@@ -299,7 +404,8 @@ export class PlanetBaker {
     this.renderer.render(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
     this.quad.material.dispose();
-    return target.texture;
+    land?.dispose();
+    return { map: target.texture, texel: 1 / width, free: () => target.dispose() };
   }
 
   dispose(): void {

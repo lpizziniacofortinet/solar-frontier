@@ -117,7 +117,10 @@ export class AsteroidView {
   }
 
   /** `time` turns the rocks. Above a certain `speed` they keep out of the ship's way. */
-  update(eye: Vec3, pixelRatio: number, time: number, speed: number, ceres: Vec3): void {
+  update(eye: Vec3, pixelRatio: number, time: number, speed: number, ceres: Vec3 | undefined): void {
+    // Only the Sun has a belt worth the name.
+    this.group.visible = !!ceres;
+    if (!ceres) return;
     this.band.position.set(-eye.x, -eye.y, -eye.z);
     this.band.material.uniforms.uScale.value = pixelRatio;
     this.rocks.visible = this.close.visible = inBelt(eye);

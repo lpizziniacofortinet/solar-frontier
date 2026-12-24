@@ -28,7 +28,7 @@ export class JobDesk extends Desk {
     state.missions.active.push({ ...m, reward: payFor(m, state.reputation), accepted: state.time, deadline: state.time + m.allowance, progress: 0 });
     state.missions.active.sort((a, b) => a.deadline - b.deadline);
     state.guide.job = true;
-    if (m.kind !== 'collection') this.sim.setTarget(nextStop(m));
+    if (m.kind !== 'collection') this.sim.goTo(nextStop(m));
     this.say('Job accepted', 'good');
   }
 

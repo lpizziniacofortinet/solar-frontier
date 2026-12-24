@@ -1,4 +1,5 @@
 import type { Simulation } from '../../core/Simulation';
+import { STARS } from '../../data/catalogue';
 import { SURVEYS } from '../../data/surveys';
 import type { CelestialBody } from '../../sim/CelestialBody';
 import { LADDERS, type Ladder, score, standingOf } from '../../sim/Career';
@@ -14,16 +15,26 @@ import { arrows, credits, fact, number, row, stepIn } from './widgets';
 export class PilotPage implements Page {
   private view: 'record' | 'worlds' = 'record';
   private place = 'earth';
-  private readonly order: CelestialBody[] = [];
+  private order: CelestialBody[] = [];
+  private listed = '';
 
-  constructor(private readonly sim: Simulation) {
+  constructor(private readonly sim: Simulation) { this.list(); }
+
+  /** The book opens at the star where the ship is. */
+  private list(): void {
+    const { sim } = this;
+    if (this.listed === sim.system.id) return;
+    this.listed = sim.system.id;
+    this.order = [];
     const rank = (b: CelestialBody) => (b.isStation ? 1 : 0);
     const add = (b: CelestialBody) => { this.order.push(b); [...b.children].sort((a, c) => rank(c) - rank(a)).forEach(add); };
     this.order.push(sim.system.sun);
     sim.system.sun.children.forEach(add);
+    if (!sim.system.has(this.place)) this.place = this.order[1].id;
   }
 
   key(code: string): boolean {
+    this.list();
     if (code === 'ArrowLeft' || code === 'ArrowRight') { this.view = this.view === 'record' ? 'worlds' : 'record'; return true; }
     const by = arrows(code);
     if (by && this.view === 'worlds') this.place = stepIn(this.order, this.sim.system.get(this.place), by).id;
@@ -31,8 +42,9 @@ export class PilotPage implements Page {
   }
 
   paint(p: Painter): void {
+    this.list();
     const { x, y, w } = AREA;
-    p.text(x, y + 14, this.view === 'record' ? 'Pilot\'s record' : 'Places seen', { size: 22, color: INK.cyan });
+    p.text(x, y + 14, this.view === 'record' ? 'Pilot\'s record' : `Places seen at ${this.sim.system.star.name}`, { size: 22, color: INK.cyan });
     for (const [i, view, label] of [[0, 'record', 'Record'], [1, 'worlds', 'Places']] as const) {
       p.button(`pilot-${view}`, x + w - 292 + i * 148, y, 144, 32, label, { run: () => { this.view = view; }, tone: this.view === view ? 'on' : 'plain', hint: this.view === view ? '' : i ? '→' : '←', size: 15 });
     }
@@ -84,12 +96,13 @@ export class PilotPage implements Page {
       ['Trading profit', credits(state.ledger.profit)], ['Paid for jobs', credits(career.wages)], ['Survey data sold', credits(career.data)],
       ['Jobs done', number(state.missions.completed)], ['Goods sold', `${number(career.traded)} t`], ['Mined', `${number(career.mined)} t`],
       ['Fuel scooped', `${(career.scooped / 100).toFixed(1)} tanks`], ['Pirates destroyed', number(career.kills)], ['Bounties', credits(career.bounties)], ['Ships helped', number(career.rescued)], ['Ships lost', number(career.shipsLost)],
+      ['Stars seen', `${state.stars.length} of ${STARS.length}`], ['Jumps', number(career.jumps)], ['Light-years', career.light.toFixed(1)],
     ];
-    lines.forEach(([name, value], i) => fact(p, x2 + 24, y + 82 + i * 28 + Math.floor(i / 3) * 4, w2 - 48, name, value));
+    lines.forEach(([name, value], i) => fact(p, x2 + 24, y + 74 + i * 24.5 + Math.floor(i / 3) * 3, w2 - 48, name, value));
   }
 
   private worlds(p: Painter): void {
-    const { state, system } = this.sim, { x, y } = AREA, w = 740, half = Math.ceil(this.order.length / 2), h = Math.min(30, 600 / half);
+    const { state, system } = this.sim, { x, y } = AREA, w = 740, half = Math.ceil(this.order.length / 2), h = Math.min(34, 600 / half);
     this.order.forEach((b, i) => {
       const column = i < half ? 0 : 1, bw = w / 2 - 6, bx = x + column * (w / 2 + 6), by = y + 52 + (i - column * half) * h, seen = state.visited.includes(b.id);
       const depth = b.kind === 'star' || b.kind === 'planet' ? 0 : b.parent!.kind === 'moon' ? 2 : 1, dx = 24 + depth * 18;

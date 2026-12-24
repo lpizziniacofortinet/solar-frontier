@@ -1,4 +1,5 @@
 import type { Simulation } from '../core/Simulation';
+import { CHARGE } from '../core/JumpDesk';
 import { specOf } from '../sim/Spacecraft';
 import { normalize, dot } from '../sim/math';
 
@@ -28,9 +29,11 @@ export interface Scene {
   /** Heat of the hull as a share of what it stands. */
   heat: number;
   scooping: boolean;
+  /** The hyperdrive: how far it is charged, or 2 in the tunnel. */
+  jump: number;
 }
 
-export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty' | 'scoop' | 'full' | 'load';
+export type Cue = 'engage' | 'disengage' | 'lock' | 'scanned' | 'clamp' | 'touchdown' | 'release' | 'lowFuel' | 'empty' | 'scoop' | 'full' | 'load' | 'leap' | 'arrive';
 /** Something that struck the ship, and how hard, from 0 to 1. */
 export interface Hit { hit: number }
 
@@ -45,7 +48,7 @@ export function sceneOf(sim: Simulation): Scene {
     berth: state.docked ?? (state.landed ? 'ground' : null), autopilot: !!state.autopilot, target: state.targetId,
     surveys: Object.keys(state.surveys).length, fuel: ship.fuel, hull: ship.hull,
     impact: surface && falling > 0.05 ? surface.height / falling : Infinity,
-    heat: ship.heat / (100 * specOf(ship).heatLimit), scooping: sim.air.scoop > 0,
+    heat: ship.heat / (100 * specOf(ship).heatLimit), scooping: sim.air.scoop > 0, jump: !state.jump ? 0 : state.jump.phase === 'tunnel' ? 2 : state.jump.phase === 'charge' ? 1 - state.jump.left / CHARGE : 0,
   };
 }
 
@@ -60,10 +63,12 @@ export function cuesBetween(a: Scene, b: Scene, atStation: boolean): (Cue | Hit)
   if (a.berth && !b.berth) out.push('release');
   // A hull that burns loses a little at a time; that is not a knock.
   if (a.hull - b.hull > 0.5) out.push({ hit: Math.min(1, 0.25 + (a.hull - b.hull) / 40) });
-  if (a.fuel >= 15 && b.fuel < 15) out.push('lowFuel');
+  if (a.fuel >= 15 && b.fuel < 15 && b.fuel > 0) out.push('lowFuel');
   if (a.fuel > 0 && b.fuel <= 0) out.push('empty');
   if (b.scooping && !a.scooping && a.fuel < 99) out.push('scoop');
   if (b.scooping && a.fuel < 100 && b.fuel >= 100) out.push('full');
+  if (b.jump === 2 && a.jump < 2) out.push('leap');
+  if (a.jump === 2 && b.jump < 2) out.push('arrive');
   if (b.mined > a.mined) out.push('load');
   return out;
 }

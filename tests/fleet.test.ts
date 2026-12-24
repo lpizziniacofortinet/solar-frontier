@@ -42,9 +42,10 @@ const arm = (sim: Simulation, ...weapons: string[]) => { sim.state.ship.weapons 
 describe('the timetable', () => {
   it.each(STATIONS.map((s) => s.body.id))('keeps ships moving smoothly and clear of %s', (id) => {
     const sim = new Simulation(), place = sim.system.get(id), port = place.kind === 'port', axis = port ? vec(0, 1, 0) : dockingAxis(place);
+    const ports = STATIONS.map((s) => s.body.id);
     let seen = 0, looks = 0;
     for (let t = sim.state.time; t < sim.state.time + 6000; t += 20) {
-      const now = sailingsAt(place, t), soon = sailingsAt(place, t + 0.1);
+      const now = sailingsAt(place, t, ports), soon = sailingsAt(place, t + 0.1, ports);
       looks++;
       now.forEach((s, i) => {
         const a = sailingPosition(s, place, axis, false);

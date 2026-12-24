@@ -55,7 +55,7 @@ describe('ground', () => {
 
   it('knows land from sea on Earth', () => {
     for (const [lat, lon, land] of [[46, 7, 1], [40, -100, 1], [0, -160, 0], [35, -40, 0], [-25, 134, 1], [-80, 90, 1], [-31.1, 136.8, 1]]) {
-      expect(landAt(directionAt(lat, lon)) > 0.5, `${lat},${lon}`).toBe(land === 1);
+      expect(landAt('earth', directionAt(lat, lon)) > 0.5, `${lat},${lon}`).toBe(land === 1);
     }
     expect(terrainHeight('earth', directionAt(0, -160), 637.1)).toBe(0);
   });

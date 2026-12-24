@@ -134,6 +134,7 @@ export class RigView {
   update(rigs: Rig[], frame: Snapshot, eye: Vec3, seconds: number, time: number): void {
     for (const [id, b] of this.built) if (!rigs.some((r) => r.id === id)) { this.group.remove(b.group); this.built.delete(id); }
     for (const rig of rigs) {
+      if (!this.system.has(rig.bodyId)) { const far = this.built.get(rig.id); if (far) far.group.visible = false; continue; }
       const world = this.system.get(rig.bodyId), turn = this.system.orientation(world, frame.eph), up = rotate(turn, rig.site);
       const at = sub(add(frame.eph.position[world.id], scale(up, groundRadius(world, up, turn))), eye), d = length(at), seen = this.built.get(rig.id);
       if (d > 60 || dot(up, normalize(sub(eye, frame.eph.position[world.id]))) < 0.5) { if (seen) seen.group.visible = false; continue; }

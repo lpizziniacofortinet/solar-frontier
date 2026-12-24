@@ -1,4 +1,5 @@
 import { commodity } from '../data/commodities';
+import { sellsShip } from '../data/stations';
 import { usedPrice, weapon } from '../data/weapons';
 import { type UpgradeKind, partPrice, upgrade } from '../data/upgrades';
 import { listing, quote, recordTrade, REPAIR_COST } from '../sim/Economy';
@@ -136,7 +137,7 @@ export class TradeDesk extends Desk {
     const spec = SPACECRAFT[id];
     if (id === state.ship.specId) return 'This is your ship';
     if (!state.docked) return 'Dock at a station or port that sells it';
-    if (!spec.yards.includes(state.docked)) return 'Not sold here';
+    if (!sellsShip(state.docked, spec)) return 'Not sold here';
     const load = specOf(state.ship).cargo - this.cargoFree;
     if (load > spec.cargo) return `Your ${load} t of cargo would not fit in ${spec.cargo} t`;
     const short = this.shipCost(id) - state.credits;

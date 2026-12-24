@@ -1,6 +1,6 @@
 import type { SpacecraftSpec } from '../sim/Spacecraft';
 
-export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop' | 'laser' | 'screen' | 'power';
+export type UpgradeKind = 'hold' | 'engine' | 'tank' | 'scanner' | 'shield' | 'computer' | 'scoop' | 'laser' | 'screen' | 'power' | 'drive';
 
 export interface UpgradeLevel {
   /** For a Wayfarer; larger ships pay more, see `partPrice`. */
@@ -69,6 +69,12 @@ export const UPGRADES: Upgrade[] = [
     effect: (s) => `holds ${s.power} units, makes ${s.powerRate} a second`, levels: [
       { price: 2600, change: (s) => ({ power: s.power + 50, powerRate: s.powerRate + 6 }) },
       { price: 8500, change: (s) => ({ power: s.power + 120, powerRate: s.powerRate + 15 }) },
+    ] },
+  { kind: 'drive', name: 'Hyperdrive', note: 'Jumps to other stars, on fuel from the tank. See the star map.',
+    effect: (s) => (s.jump ? `up to ${s.jump.toFixed(1)} light-years` : 'none'), levels: [
+      { price: 9000, change: (s) => ({ jump: 8 * s.jumpEase }) },
+      { price: 26_000, change: (s) => ({ jump: 10.5 * s.jumpEase }) },
+      { price: 70_000, change: (s) => ({ jump: 14 * s.jumpEase }) },
     ] },
 ];
 

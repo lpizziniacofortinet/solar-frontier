@@ -1,7 +1,9 @@
 import { EARTH_LAND } from '../data/earthLand';
-import { STATIONS } from '../data/stations';
+import { FOREIGN, STATIONS } from '../data/stations';
 import { TERRAIN } from '../data/terrain';
 import { DEG } from './constants';
+import { findLandWith } from './Sector';
+import { hash as chance } from './random';
 import { type Vec3, clamp, dot, scale, vec } from './math';
 
 /**
@@ -64,11 +66,38 @@ function craters(p: Vec3): number {
 
 export const LAND_WIDTH = 1024;
 export const LAND_HEIGHT = 512;
-let landField: Uint8Array | null = null;
+const fields = new Map<string, Uint8Array>();
+
+/** The land of a world with seas: from the real coastlines for Earth, and made up for others. */
+export function landField(id: string): Uint8Array {
+  let field = fields.get(id);
+  if (!field) fields.set(id, field = id === 'earth' ? earthLand() : madeUpLand(id));
+  return field;
+}
+
+/** Continents out of noise, worked out on every second point. */
+function madeUpLand(id: string): Uint8Array {
+  const w = LAND_WIDTH / 2, h = LAND_HEIGHT / 2, coarse = new Float32Array(w * h), shift = 20 + chance(id) * 400, sorted = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dir = directionAt(((y + 0.5) / h) * 180 - 90, ((x + 0.5) / w) * 360 - 180);
+    let q = vec(dir.x * 1.5 + shift, dir.y * 1.5 + shift, dir.z * 1.5 + shift), sum = 0, amp = 0.5;
+    for (let i = 0; i < 5; i++) { sum += amp * noise(q); q = finer(q); amp *= 0.55; }
+    coarse[y * w + x] = sum;
+  }
+  sorted.set(coarse);
+  sorted.sort();
+  // Between a quarter and a half of it is land.
+  const coast = sorted[Math.floor(sorted.length * (0.5 + 0.25 * chance(`${id}.sea`)))], out = new Uint8Array(LAND_WIDTH * LAND_HEIGHT);
+  const at = (x: number, y: number) => coarse[clamp(y, 0, h - 1) * w + ((x % w) + w) % w];
+  for (let y = 0; y < LAND_HEIGHT; y++) for (let x = 0; x < LAND_WIDTH; x++) {
+    const u = x / 2 - 0.25, v = y / 2 - 0.25, i = Math.floor(u), j = Math.floor(v);
+    out[y * LAND_WIDTH + x] = Math.round(255 * smoothstep(-0.05, 0.05, mix(mix(at(i, j), at(i + 1, j), u - i), mix(at(i, j + 1), at(i + 1, j + 1), u - i), v - j) - coast));
+  }
+  return out;
+}
 
 /** Share of land around each point: 0 far out at sea, 255 well inland. South row first. */
-export function earthLandField(): Uint8Array {
-  if (landField) return landField;
+function earthLand(): Uint8Array {
   const w = LAND_WIDTH, h = LAND_HEIGHT;
   let grid = new Float32Array(w * h);
   const rings = EARTH_LAND.map((r) => r.split(',').map((n) => Number(n) / 2));
@@ -101,12 +130,12 @@ export function earthLandField(): Uint8Array {
     }
     grid = next;
   }
-  return (landField = Uint8Array.from(grid, (v) => Math.round(v * 255)));
+  return Uint8Array.from(grid, (v) => Math.round(v * 255));
 }
 
 /** 0 to 1. The coast is about 0.5. */
-export function landAt(dir: Vec3): number {
-  const field = earthLandField();
+export function landAt(id: string, dir: Vec3): number {
+  const field = landField(id);
   const u = (Math.atan2(-dir.z, dir.x) / (2 * Math.PI) + 0.5) * LAND_WIDTH - 0.5;
   const v = clamp((Math.asin(clamp(dir.y, -1, 1)) / Math.PI + 0.5) * LAND_HEIGHT - 0.5, 0, LAND_HEIGHT - 1.001);
   const x = Math.floor(u), y = Math.floor(v);
@@ -132,7 +161,7 @@ function naturalHeight(id: string, dir: Vec3, radius: number): number {
   amp = 0.5;
   for (let i = 0; i < 8; i++) { ridge += amp * (1 - Math.abs(noise(q) * 2 - 1)); q = finer(q); amp *= 0.5; }
   let h = t.relief * (0.12 * ridge + smoothstep(0.40, 0.60, broad / 0.875) * ridge * ridge);
-  if (t.sea) h *= smoothstep(0.55, 0.9, landAt(dir));
+  if (t.sea) h *= smoothstep(0.55, 0.9, landAt(id, dir));
   if (t.craters > 0) {
     const c = t.craterSize;
     const bowls = craters(vec(p.x / c + 5.1, p.y / c + 5.1, p.z / c + 5.1)) * c
@@ -149,7 +178,7 @@ const sites = new Map<string, PortSite[]>();
 export function portSites(worldId: string, radius: number): PortSite[] {
   let list = sites.get(worldId);
   if (!list) {
-    list = STATIONS.filter((s) => s.body.site && s.body.parent === worldId).map((s) => {
+    list = [...STATIONS, ...FOREIGN.values()].filter((s) => s.body.site && s.body.parent === worldId).map((s) => {
       const dir = directionAt(...s.body.site!);
       return { id: s.body.id, dir, height: Math.max(0.03, naturalHeight(worldId, dir, radius)) };
     });
@@ -170,3 +199,5 @@ export function terrainHeight(worldId: string, dir: Vec3, radius: number): numbe
 }
 
 export const isSolid = (id: string): boolean => id in TERRAIN;
+
+findLandWith((id, lat, lon) => landAt(id, directionAt(lat, lon)) > 0.85);

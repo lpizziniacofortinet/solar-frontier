@@ -1,7 +1,8 @@
-import { BODIES } from '../data/bodies';
-import { STATIONS } from '../data/stations';
+import type { StarDefinition } from '../data/catalogue';
+import type { StationDefinition } from '../data/stations';
 import { CelestialBody } from './CelestialBody';
 import { type Quat, type Vec3, add, cross, distance, normalize, rotate, scale, sub, vec } from './math';
+import { HOME, chartOf, starOf } from './Sector';
 import { spinOf } from './Surface';
 import { portSites } from './Terrain';
 import { stateAt } from './OrbitalMechanics';
@@ -13,13 +14,34 @@ export interface Ephemeris {
   velocity: Record<string, Vec3>;
 }
 
-export class SolarSystem {
-  readonly bodies: CelestialBody[] = [];
-  private readonly index = new Map<string, CelestialBody>();
+const visited = new Map<string, SolarSystem>();
+/** A system that the ship is not in, to look things up in. */
+export function systemAt(starId: string): SolarSystem {
+  let s = visited.get(starId);
+  if (!s) visited.set(starId, s = new SolarSystem(starId));
+  return s;
+}
 
-  constructor() {
-    for (const def of [...BODIES, ...STATIONS.map((s) => s.body)]) {
-      const body = new CelestialBody(def, def.parent ? this.get(def.parent) : undefined);
+/** A star and everything round it. The same object is filled anew when the ship arrives at another star. */
+export class SolarSystem {
+  star!: StarDefinition;
+  bodies: CelestialBody[] = [];
+  /** Its stations and ports. */
+  stations: StationDefinition[] = [];
+  private index = new Map<string, CelestialBody>();
+
+  constructor(starId: string = HOME) { this.enter(starId); }
+
+  get id(): string { return this.star.id; }
+
+  enter(starId: string): void {
+    const chart = chartOf(starId);
+    this.star = chart.star;
+    this.stations = chart.stations;
+    this.bodies = [];
+    this.index = new Map();
+    for (const def of [...chart.bodies, ...chart.stations.map((s) => s.body)]) {
+      const body = new CelestialBody(def, def.parent ? this.index.get(def.parent) : undefined);
       this.bodies.push(body);
       this.index.set(body.id, body);
     }
@@ -27,13 +49,16 @@ export class SolarSystem {
 
   get sun(): CelestialBody { return this.bodies[0]; }
 
+  /** A body of this system; or of another one, for its name and nature only: it has no place here. */
   get(id: string): CelestialBody {
-    const body = this.index.get(id);
+    const body = this.index.get(id) ?? (starOf(id) !== this.id ? systemAt(starOf(id)).index.get(id) : undefined);
     if (!body) throw new Error(`Unknown body: ${id}`);
     return body;
   }
 
+  /** Whether it is here, and whether it is anywhere. */
   has(id: string): boolean { return this.index.has(id); }
+  knows(id: string): boolean { return this.index.has(id) || systemAt(starOf(id)).index.has(id); }
 
   /** Pure function of time, so any past or future moment can be evaluated directly. */
   ephemeris(time: number): Ephemeris {

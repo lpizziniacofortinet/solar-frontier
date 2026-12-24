@@ -35,7 +35,7 @@ uniform vec4 uCut;
 varying vec3 vLocal; varying vec3 vView;
 uniform vec4 uInside;
 uniform sampler2D uMap, uCloudMap, uRingMap; uniform highp sampler3D uGrain;
-uniform bool uClouds, uSea;
+uniform bool uClouds, uSea, uFire, uCities;
 uniform float uRough, uRelief, uTexel, uCloudTurn, uGas, uRings, uAmbient, uGain, uBodyRadius;
 uniform vec3 uSun; uniform mat3 uToLocal; uniform vec4 uAir;
 uniform vec4 uOccluders[${MAX_OCCLUDERS}]; uniform int uOccluderCount;
@@ -151,9 +151,11 @@ void main() {
   light *= shadow;
 
   // Sunlight that has come a long way through the air has lost some of its colour.
-  vec3 sunlight = vec3(1.0);
+  vec3 sunlight = uStar;
   if (uAir.a > 0.0) sunlight = sunThrough(0.0, raw, uAir) * mix(1.12, 1.0, uAir.a);
   vec3 lit = col * (light * sunlight + uAmbient);
+  // Molten rock shines by itself.
+  if (uFire) lit += col * 2.4 * smoothstep(0.88, 0.95, texel.a);
 #ifdef PATCH
   // Eyes get used to the dark down here, and ports light the ground round them.
   lit += col * vec3(0.045, 0.055, 0.075) * uFade * smoothstep(0.25, -0.05, raw);
@@ -190,7 +192,7 @@ void main() {
     }
     lit *= 1.0 - 0.6 * overcast * over * smoothstep(0.0, 0.25, raw);
     // City lights on the night side, on land, away from the ice.
-    if (raw < 0.05 && !sea) {
+    if (uCities && raw < 0.05 && !sea) {
     float region = smoothstep(0.50, 0.72, fbm(n * 9.0 + 2.0, 5));
     float city = region * (smoothstep(0.72, 0.95, noise(n * 170.0)) + 0.5 * smoothstep(0.70, 0.95, noise(n * 340.0))) + 0.06 * region;
     if (col.g < 0.22) lit += vec3(1.0, 0.62, 0.26) * city * smoothstep(0.02, -0.12, raw) * (1.0 - cloud) * 1.1;
@@ -302,6 +304,9 @@ void main() {
 
 /** Worlds seen as cloud tops, and how turbulent those look. */
 const GAS: Record<string, number> = { venus: 0.5, jupiter: 1, saturn: 0.35, uranus: 0.1, neptune: 0.7, titan: 0.15 };
+const gasOf = (body: CelestialBody): number => (body.def.look ? { shroud: 0.45, giant: 0.4 + 0.6 * body.def.look.detail }[body.def.look.style as string] ?? 0 : GAS[body.id] ?? 0);
+export const isSea = (body: CelestialBody): boolean => body.id === 'earth' || body.def.look?.style === 'ocean';
+export const isIcy = (body: CelestialBody): boolean => body.id === 'europa' || body.id === 'enceladus' || body.def.look?.style === 'ice';
 
 const SPHERE = new THREE.SphereGeometry(1, 128, 80);
 /** For worlds that are only a few dozen pixels across. */
@@ -319,13 +324,13 @@ const LEAST_ANGLE: Record<string, number> = {
 /** Radius to draw a body at. It is the true radius for anything near enough to look at. */
 export function drawnRadius(body: CelestialBody, dist: number, toParent: number): number {
   const angle = body.radius / dist;
-  let least = LEAST_ANGLE[body.id] ?? 0.0024;
+  let least = LEAST_ANGLE[body.id] ?? (body.def.look && body.kind === 'planet' ? (body.radius > 2000 ? 0.0084 : 0.0044) : 0.0024);
   // A distant moon must stay clear of its planet.
   if (body.kind === 'moon') least = Math.min(least, (0.14 * toParent) / dist);
   return Math.hypot(angle, least * Math.exp(-angle / least)) * dist;
 }
 
-export interface BodyTextures { map: THREE.Texture; clouds?: THREE.Texture; texel: number }
+export interface BodyTextures { map: THREE.Texture; clouds?: THREE.Texture; texel: number; starlight: THREE.Color }
 
 /** One planet or moon: surface, air and rings. Placed relative to the camera every frame. */
 export class BodyView {
@@ -347,18 +352,18 @@ export class BodyView {
     for (let i = 0; i < MAX_OCCLUDERS; i++) this.occluders.push(new THREE.Vector4());
     this.shared = {
       uSun: { value: new THREE.Vector3(1, 0, 0) }, uToLocal: { value: new THREE.Matrix3() },
-      uAir: { value: new THREE.Vector4(...air) }, uRingMap: { value: ringMap }, uRings: { value: ringOuter },
+      uStar: { value: textures.starlight }, uAir: { value: new THREE.Vector4(...air) }, uRingMap: { value: ringMap }, uRings: { value: ringOuter },
       // Camera position in body radii and body axes, and how far it is into the air.
       uInside: { value: new THREE.Vector4() }, uGrain: { value: grain() },
       uCloudMap: { value: textures.clouds ?? null }, uClouds: { value: !!textures.clouds }, uCloudTurn: { value: 0 }, uCut: { value: new THREE.Vector4(0, 1, 0, 2) }, uBodyRadius: { value: body.radius },
     };
-    const gas = body.id in GAS;
+    const gas = gasOf(body), sea = isSea(body);
     this.surface = new THREE.ShaderMaterial({
       uniforms: {
         ...this.shared,
-        uMap: { value: textures.map }, uSea: { value: body.id === 'earth' },
-        uRelief: { value: gas ? 0 : body.id === 'earth' ? 0.7 : 2.2 }, uTexel: { value: textures.texel },
-        uGas: { value: GAS[body.id] ?? 0 }, uRough: { value: body.id === 'earth' ? 0.7 : body.id === 'europa' || body.id === 'enceladus' ? 0.5 : 1 }, uGain: { value: 1 }, uAmbient: { value: gas ? 0.005 : 0.009 },
+        uMap: { value: textures.map }, uSea: { value: sea }, uFire: { value: body.def.look?.style === 'lava' }, uCities: { value: body.children.some((c) => c.isStation) },
+        uRelief: { value: gas ? 0 : sea ? 0.7 : 2.2 }, uTexel: { value: textures.texel },
+        uGas: { value: gas }, uRough: { value: sea ? 0.7 : isIcy(body) ? 0.5 : 1 }, uGain: { value: 1 }, uAmbient: { value: gas ? 0.005 : 0.009 },
         uOccluders: { value: this.occluders }, uOccluderCount: { value: 0 },
       },
       vertexShader: SURFACE_VERTEX, fragmentShader: SURFACE_FRAGMENT,
@@ -435,6 +440,12 @@ export class BodyView {
     // From afar only the lit side matters, so lift it to read as a bright point of colour.
     u.uGain.value = 1 + 0.9 * Math.min(1, Math.max(0, (radius / body.radius - 1.05) * 2));
     u.uCloudTurn.value = (eph.time / (86400 * 9)) % 1;
+  }
+
+  dispose(): void {
+    this.surface.dispose();
+    this.shell?.material.dispose();
+    this.shared.uRingMap.value?.dispose();
   }
 }
 

@@ -15,6 +15,9 @@ export interface SpacecraftSpec {
   /** New, in credits, and the stations that sell it. */
   price: number;
   yards: string[];
+  /** Light-years that its hyperdrive goes in one jump, 0 without one, and how light it is on it against a Wayfarer. */
+  jump: number;
+  jumpEase: number;
   /** Main engine acceleration, km/s2. */
   acceleration: number;
   /** Multiplier while the boost key is held. */

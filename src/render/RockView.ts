@@ -17,6 +17,14 @@ const STONES: Record<string, { share: number; color: number }> = {
   mercury: { share: 0.75, color: 0x7d7268 }, moon: { share: 0.7, color: 0x8a8885 }, mars: { share: 0.8, color: 0x774a2e }, earth: { share: 0.22, color: 0x6a6860 },
   ceres: { share: 0.7, color: 0x6c6862 }, europa: { share: 0.3, color: 0xd0cbbf }, ganymede: { share: 0.55, color: 0x7d766b }, callisto: { share: 0.75, color: 0x5d5449 }, enceladus: { share: 0.4, color: 0xe8eef4 }, titan: { share: 0.45, color: 0x7a5a2e },
 };
+/** What lies about on a world. Made-up ones follow their kind of ground. */
+function stonesOf(body: CelestialBody): { share: number; color: number } | null {
+  const look = body.def.look;
+  if (!look || !TERRAIN[body.id]) return STONES[body.id] ?? null;
+  const share = { rock: 0.7, desert: 0.75, ocean: 0.2, ice: 0.35, lava: 0.8 }[look.style as string] ?? 0;
+  const [a, b] = look.colors, t = look.style === 'ice' ? 0.8 : 0.45;
+  return { share, color: look.style === 'ocean' ? 0x6a6860 : new THREE.Color(...a.map((v, i) => (v + (b[i] - v) * t) * 0.85) as [number, number, number]).getHex(THREE.LinearSRGBColorSpace) };
+}
 /** New stones placed in one frame, so that moving over fresh ground never holds a frame up. */
 const PER_FRAME = 90;
 /** Nothing is drawn above this height. */
@@ -123,7 +131,7 @@ class RockLayer {
 
   update(body: CelestialBody, at: Vec3, turn: Quat, sun: THREE.Vector3, sunSeen: number, air: number): void {
     const { cell, across, range, least, most } = this.layer;
-    if (this.world !== body.id) { this.world = body.id; this.clear(); this.rocks.material.color.set(STONES[body.id].color); }
+    if (this.world !== body.id) { this.world = body.id; this.clear(); this.rocks.material.color.set(stonesOf(body)!.color); }
     // Work in a frame whose axes are the two flattest to walk along: cells are numbered on a cube round the world.
     const r = Math.hypot(at.x, at.y, at.z), up = { x: at.x / r, y: at.y / r, z: at.z / r };
     const { a, b, c } = axes(up);
@@ -133,7 +141,7 @@ class RockLayer {
     if (Math.hypot(at.x - this.origin.x, at.y - this.origin.y, at.z - this.origin.z) > range * 3) { Object.assign(this.origin, at); this.clear(); }
 
     let budget = PER_FRAME, changed = false;
-    const matrix = new THREE.Matrix4(), stone = STONES[body.id];
+    const matrix = new THREE.Matrix4(), stone = stonesOf(body)!;
     // From the middle outwards, so that the nearest gaps are filled first.
     for (let ring = 0; ring < half && budget > 0; ring++) for (let y = -ring; y <= ring && budget > 0; y++) {
       for (let x = -ring; x <= ring && budget > 0; x += Math.abs(y) === ring ? 1 : Math.max(1, ring * 2)) {
@@ -198,7 +206,7 @@ export class RockView {
   /** `body` is the world below, or null when the ship is too high to see its stones. */
   update(body: CelestialBody | null, eph: Ephemeris, turn: Quat | null, eye: Vec3, sun: Vec3, sunSeen: number): void {
     this.group.visible = false;
-    if (!body || !turn || !STONES[body.id]) return;
+    if (!body || !turn || !stonesOf(body)) return;
     const back = conjugate(turn), at = rotate(back, sub(eye, eph.position[body.id])), r = Math.hypot(at.x, at.y, at.z);
     if (r - body.radius > CEILING + TERRAIN[body.id].relief) return;
     const high = r - body.radius - terrainHeight(body.id, { x: at.x / r, y: at.y / r, z: at.z / r }, body.radius);

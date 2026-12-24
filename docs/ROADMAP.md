@@ -67,6 +67,8 @@ A review of what is still missing as of **v0.10.0** compared to a complete *Fron
 
 ## 5. Interstellar Travel (Beyond Sol)
 
+**Done in v1.0.0** (`src/data/catalogue.ts`, `src/sim/Sector.ts`, `src/core/JumpDesk.ts`, `src/render/Worlds.ts`).
+
 *Frontier: Elite II* is defined by leaving the Solar System for neighbouring stars.
 
 - **Hyperdrive & jump fuel**:
@@ -102,4 +104,4 @@ A review of what is still missing as of **v0.10.0** compared to a complete *Fron
 | **v0.12.0** ✓ | Purchasable ships + Fuel scooping + Atmospheric drag/re-entry heat | Deepens the existing Sol trading/exploration loop without needing AI/combat yet |
 | **v0.13.0** ✓ | Manual docking/landing + Asteroid/surface mining + Pilot codex/ranks | Completes peaceful *Frontier* careers and skill expression |
 | **v0.14.0** ✓ | Simulated NPC traffic + Weapons/shields/combat + Law & bounties | Introduces dynamic risk, encounters, and combat careers |
-| **v1.0.0** | Interstellar hyperdrive + Multi-star sector & star map | Delivers the full *Frontier: Elite II* galaxy-scale loop |
+| **v1.0.0** ✓ | Interstellar hyperdrive + Multi-star sector & star map | Delivers the full *Frontier: Elite II* galaxy-scale loop |

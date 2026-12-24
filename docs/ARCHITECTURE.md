@@ -20,7 +20,7 @@ The brief's module names, and where each one lives:
 | Renderer | `render/Renderer.ts`, with `BodyView`, `PlanetBaker`, `SkyView`, `OrbitLines`, `ShipView`, `CameraRig`, `MapView`; `grain`, `plating` and `RockView` for surfaces |
 | SolarSystem, CelestialBody, OrbitalMechanics | `sim/` |
 | Spacecraft, FlightPhysics, Navigation | `sim/`; time limits are in `sim/TimeControl.ts`, air and heat in `sim/Atmosphere.ts` |
-| TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk | `core/`, each a part of `Simulation` |
+| TradeDesk, JobDesk, SurveyDesk, MinerDesk, FleetDesk, JumpDesk | `core/`, each a part of `Simulation` |
 | Ships | figures in `data/ships.ts`, looks in `render/ships/`, outlines for the displays in `cockpit/plans.ts` |
 | CabinLight, CockpitGeometry, CockpitMaterials, CockpitScreens, CockpitHUD, CockpitCamera | `cockpit/`, put together in `Cockpit.ts` |
 | Pages of the lower console | `cockpit/ConsolePages.ts`, `cockpit/pages/` |
@@ -34,6 +34,7 @@ The brief's module names, and where each one lives:
 | Flying in by hand | `sim/Approach.ts` (guidance and catch), `render/WorkView.ts` (frames of light) |
 | Mining | `sim/Asteroids.ts`, `sim/Rigs.ts`, `data/deposits.ts`, `core/MinerDesk.ts`, `render/AsteroidView.ts`, `render/WorkView.ts` |
 | Other ships, fights, the law | `sim/Traffic.ts` (timetable), `sim/Pilots.ts` (how they fly and aim), `core/FleetDesk.ts` (meetings, weapons, police), `data/weapons.ts`, `render/CraftView.ts` |
+| Other stars | `data/catalogue.ts` (the stars), `sim/Sector.ts` (makes up their systems), `sim/Route.ts`, `core/JumpDesk.ts`, `render/Worlds.ts`, `render/TunnelView.ts`, star chart in `render/MapView.ts` |
 | Pilot's record | `sim/Career.ts`, `cockpit/pages/PilotPage.ts` |
 | Missions | `sim/Missions.ts` (job boards), `cockpit/pages/MissionsPage.ts`, `ui/missionText.ts` |
 
@@ -149,6 +150,17 @@ How the design serves them:
 - **`FleetDesk` owns everything between ships**: meetings, shots, missiles, shields, demands, police checks and fines. Shots, missiles and flashes are
   short-lived and not saved. `cues` tells `Sound` what was heard.
 - `render/CraftView.ts` draws models within 16 km, at most six, and a light for the others.
+
+## Other stars
+
+- **A system is made from its star.** `chartOf` in `sim/Sector.ts` draws up planets, moons, stations, ground, deposits and findings from the star's entry in the catalogue and
+  repeatable random numbers, the first time that anyone asks. Nothing of it is saved. Changing the generator would move places that saves speak of.
+- **Ids tell where a thing is**: `barnard:b1` is the first moon of the planet b of Barnard's Star, `barnard:dock1` a station. Ids without a colon belong to the Sun.
+- **There is one `SolarSystem`, and it moves.** `enter(star)` swaps its bodies and stations. `has(id)` asks whether something is here, `knows(id)` whether it is anywhere.
+  Whatever keeps a list of places has to make it anew when `system.id` changes.
+- **`JumpDesk` runs a jump**: clear, align, charge, tunnel. The system changes when the tunnel begins, and the view uses the time inside to paint the new worlds, one a frame.
+  `ready` holds the ship in the tunnel until they are done. A save from another star shows the tunnel while it loads.
+- **`Worlds` holds all that is drawn of one system**, and is thrown away after the next jump. Made-up worlds are painted by the styles from 20 up in `PlanetBaker.ts`, by kind, colours and seed.
 
 ## Ships
 

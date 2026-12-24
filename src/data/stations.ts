@@ -7,7 +7,13 @@ export interface StationDefinition {
    * plenty in stock), 1 depends on imports (dear, scarce).
    */
   needs: Record<string, number>;
+  /** Ships that its yard sells, and goods that are legal there and banned elsewhere. Those of the Solar System are listed with the ships and the goods. */
+  yard?: string[];
+  legal?: string[];
 }
+
+/** Whether the yard of a station sells a ship. */
+export const sellsShip = (stationId: string, ship: { id: string; yards: string[] }): boolean => ship.yards.includes(stationId) || !!station(stationId)?.yard?.includes(ship.id);
 
 /** Stations share these; each has its own orbit. Radii are game km, as nothing real is being scaled. */
 const common = { kind: 'station', radiusKm: 0.35, gravity: 0, soi: 30, color: '#6fd9e4' } as const;
@@ -90,4 +96,6 @@ export const STATIONS: StationDefinition[] = [
   },
 ];
 
-export const station = (id: string): StationDefinition | undefined => STATIONS.find((s) => s.body.id === id);
+/** Stations of other stars, once their system has been looked at. */
+export const FOREIGN = new Map<string, StationDefinition>();
+export const station = (id: string): StationDefinition | undefined => STATIONS.find((s) => s.body.id === id) ?? FOREIGN.get(id);

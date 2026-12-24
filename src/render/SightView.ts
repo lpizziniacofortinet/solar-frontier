@@ -6,7 +6,7 @@ import type { Snapshot } from '../core/Simulation';
 import { FONT, textWidth } from '../cockpit/CockpitScreens';
 import { INK } from '../cockpit/config';
 import type { SolarSystem } from '../sim/SolarSystem';
-import { distance, dot, length, normalize, rotate, sub } from '../sim/math';
+import { type Vec3, distance, dot, length, normalize, rotate, sub } from '../sim/math';
 import { formatDistance } from '../ui/format';
 import { drawnRadius } from './BodyView';
 import type { ScreenPoint } from './Renderer';
@@ -84,11 +84,7 @@ export class SightView {
     const wedges = (color: string, n: number) => Array.from({ length: n }, () => mark(16, 12, (c) => line(c, color, [[2, 10, 8, 3], [8, 3, 14, 10]], 2)));
     this.others = { friend: wedges(INK.cyan, 8), police: wedges('#8fb8ff', 4), foe: wedges(INK.red, 6) };
     this.scene.add(...this.others.friend, ...this.others.police, ...this.others.foe, this.reticle, this.stick, this.prograde, this.arrow, ...this.corners);
-    for (const body of system.bodies) {
-      const name = writing(body.name, body.isStation ? '#8fd9e0' : '#a9bfc4');
-      this.names.set(body.id, name);
-      this.scene.add(name);
-    }
+    this.enter();
     const captionCanvas = document.createElement('canvas');
     captionCanvas.width = 480 * SHARP; captionCanvas.height = 22 * SHARP;
     this.captionCtx = captionCanvas.getContext('2d')!;
@@ -105,6 +101,17 @@ export class SightView {
     this.scene.add(this.caption);
   }
 
+  /** Write out the names of this system, in place of those of the last. */
+  enter(): void {
+    for (const m of this.names.values()) { m.removeFromParent(); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
+    this.names.clear();
+    for (const body of this.system.bodies) {
+      const name = writing(body.name, body.isStation ? '#8fd9e0' : '#a9bfc4');
+      this.names.set(body.id, name);
+      this.scene.add(name);
+    }
+  }
+
   resize(width: number, height: number): void {
     this.width = width; this.height = height;
     Object.assign(this.camera, { right: width, top: height });
@@ -114,7 +121,7 @@ export class SightView {
   /** Whole pixels, so that thin strokes stay crisp. */
   private put(m: Mark, x: number, y: number): void { m.visible = true; m.position.set(Math.round(x), Math.round(this.height - y), 0); }
 
-  update(state: GameState, rock: RockFix | null, fleet: FleetDesk, frame: Snapshot, project: (direction: { x: number; y: number; z: number }) => ScreenPoint, fov: number,
+  update(state: GameState, rock: RockFix | null, fleet: FleetDesk, frame: Snapshot, project: (direction: { x: number; y: number; z: number }) => ScreenPoint, fov: number, goal: { name: string; way: Vec3 } | null,
     view: { labels: boolean; external: boolean; stick: { x: number; y: number } | null; bottom: number }): void {
     for (const m of this.scene.children) m.visible = false;
     const { system, width, height } = this;
@@ -142,6 +149,9 @@ export class SightView {
       const to = sub(picked.rock.at, frame.shipPosition), at = project(normalize(to));
       if (inSight(at)) { this.bracket(at, (picked.rock.size / length(to)) * focal, `${picked.rock.name}  ${formatDistance(picked.gap)}`); taken.push(at); } else this.point(at, view.bottom);
     }
+
+    // The star that the next jump leads to.
+    if (goal && !contact && !picked && !state.targetId) { const at = project(goal.way); if (inSight(at)) { this.bracket(at, 10, goal.name); taken.push(at); } else this.point(at, view.bottom); }
 
     // Destination first, then nearest first, so that crowded labels drop the least useful one.
     const order = system.bodies.map((body) => { const offset = sub(frame.eph.position[body.id], frame.shipPosition), d = length(offset); return { body, offset, d, way: normalize(offset) }; })

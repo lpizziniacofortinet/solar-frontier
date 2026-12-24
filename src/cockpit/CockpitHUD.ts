@@ -1,3 +1,5 @@
+import { CHARGE } from '../core/JumpDesk';
+import { starNamed } from '../data/catalogue';
 import { CUT_RANGE } from '../core/MinerDesk';
 import { commodity } from '../data/commodities';
 import type { GameEvent } from '../core/GameState';
@@ -147,6 +149,7 @@ export class CockpitHUD {
     if (sim.fleet.contact && !state.docked) return this.contact(p);
     if (state.rock && !state.autopilot) return this.rock(p);
     if (state.landed && !state.docked && (sim.miner.nearRig || state.rigsAboard)) return this.digging(p);
+    if (state.star && (state.jump || !state.targetId)) return this.leap(p);
     const target = state.targetId ? system.get(state.targetId) : null;
     title(p, 'DESTINATION', target ? kindOf(target) : '');
     p.text(24, 84, target?.name ?? 'None set', { size: 36, color: target ? INK.amber : INK.quiet, max: 592 });
@@ -177,6 +180,33 @@ export class CockpitHUD {
       p.text(24, 348, `Job: ${system.get(nextStop(job)).name}${more}`, { size: 21, color: INK.green, max: 380 });
       p.text(616, 348, `${formatDuration(left)} left`, { size: 21, align: 'right', color: left < job.allowance * 0.25 ? INK.red : INK.quiet });
     } else p.text(24, 348, 'No jobs under way', { size: 21, color: INK.quiet });
+  }
+
+  /** A star as the destination, and the countdown to the jump. */
+  private leap(p: Painter): void {
+    const { sim } = this, { state, system, drive } = sim, { jump } = state, goal = starNamed(state.star ?? jump!.to)!, route = drive.routeTo(goal.id), next = starNamed(jump?.to ?? route?.stops[0] ?? goal.id)!;
+    title(p, 'DESTINATION', 'Star');
+    p.text(24, 84, goal.name, { size: 36, color: INK.amber, max: 592 });
+    const row = (i: number, name: string, value: string, color: string = INK.text) => {
+      p.text(24, 134 + i * 36, name, { size: 21, color: INK.quiet });
+      p.text(616, 134 + i * 36, value, { size: 25, align: 'right', color, max: 380 });
+    };
+    const fuel = drive.range && route ? drive.fuelFor(drive.awayFrom(next.id)) : 0, away = drive.awayFrom(goal.id);
+    row(0, 'DISTANCE', away ? `${away.toFixed(1)} ly` : 'here');
+    row(1, 'JUMPS', route ? String(route.stops.length) : goal.id === system.id ? 'arriving' : drive.range ? 'out of reach' : 'no hyperdrive', route || goal.id === system.id ? INK.cyan : INK.red);
+    row(2, 'NEXT STAR', goal.id === system.id ? '--' : next === goal ? 'the same' : next.name);
+    row(3, 'FUEL FOR THE JUMP', route ? `${Math.ceil(fuel)}%` : '--', fuel > state.ship.fuel ? INK.red : INK.text);
+    const done = jump?.phase === 'charge' ? 1 - jump.left / CHARGE : jump?.phase === 'tunnel' ? 1 : 0;
+    p.rect(24, 272, 592, 42, jump ? '#0d2b33' : INK.panel);
+    if (done) p.rect(24, 272, Math.round(592 * done), 42, '#155563');
+    p.box(24, 272, 592, 42, jump ? INK.cyan : INK.line);
+    p.circle(48, 293, 7, jump ? INK.cyan : INK.line, 0);
+    p.text(70, 294, 'HYPERDRIVE', { size: 21, color: jump ? INK.cyan : INK.quiet });
+    const no = drive.refusal;
+    p.text(604, 294, !jump ? no ?? 'Press P to jump' : jump.phase === 'clear' ? 'Moving clear' : jump.phase === 'align' ? 'Turning to the star' : jump.phase === 'charge' ? `Jump in ${Math.ceil(jump.left)} s` : 'In hyperspace',
+      { size: 21, align: 'right', color: jump ? INK.cyan : no ? INK.red : INK.text, max: 390 });
+    p.text(24, 348, `You are at ${system.star.name}`, { size: 21, color: INK.quiet });
+    if (jump && jump.phase !== 'tunnel') p.text(616, 348, 'P calls it off', { size: 21, align: 'right', color: INK.quiet });
   }
 
   /** Another ship: who it is, how it stands, and what can be done about it. */
@@ -427,7 +457,7 @@ export class CockpitHUD {
       const dx = at.x - centre.x, dz = at.z - centre.z, d = Math.hypot(dx, dz) || 1, r = Math.min(1.08, (d / outer) ** squeeze) * R;
       return [x + (dx / d) * r, y + (dz / d) * r];
     };
-    if (!local) for (const au of [2.2, 2.6, 3.1]) p.circle(x, y, ((au * AU) / outer) ** squeeze * R, '#1c2a2a', 3);
+    if (!local && system.id === 'sol') for (const au of [2.2, 2.6, 3.1]) p.circle(x, y, ((au * AU) / outer) ** squeeze * R, '#1c2a2a', 3);
     for (const b of middle.children) {
       if (!b.orbit) continue;
       p.circle(x, y, (b.orbit.semiMajorAxis / outer) ** squeeze * R, b.id === state.targetId ? '#7a5a24' : b.kind === 'station' ? '#174047' : '#1f4a53');
@@ -448,7 +478,7 @@ export class CockpitHUD {
     // The ship, with its nose where it points on the chart.
     const nose = rotate(frame.attitude, { x: 0, y: 0, z: -1 }), l = Math.hypot(nose.x, nose.z) || 1, nx = nose.x / l, nz = nose.z / l;
     p.poly([sx + nx * 13, sy + nz * 13, sx - nx * 7 - nz * 8, sy - nz * 7 + nx * 8, sx - nx * 7 + nz * 8, sy - nz * 7 - nx * 8], INK.green);
-    p.text(352, 28, local ? middle.name.toUpperCase() : 'SOLAR SYSTEM', { size: 18, color: INK.quiet });
+    p.text(352, 28, local || system.id !== 'sol' ? middle.name.toUpperCase() : 'SOLAR SYSTEM', { size: 18, color: INK.quiet });
     p.text(352, 300, state.docked ? system.get(state.docked).name : here.kind === 'star' ? '' : here.name, { size: 17, color: INK.green, max: 180 });
   }
 
@@ -522,7 +552,7 @@ export class CockpitHUD {
 
     const ref = sim.system.get(state.ship.refId), the = ref.id === 'moon' ? 'the Moon' : ref.name;
     const place = state.docked ? `At ${sim.system.get(state.docked).name}` : state.landed ? `Landed on ${the}` : sim.surface ? `Low over ${the}`
-      : ref.kind === 'star' ? 'Between the planets' : ref.kind === 'station' ? `Near ${ref.name}`
+      : state.jump?.phase === 'tunnel' ? 'In hyperspace' : ref.kind === 'star' ? (ref.id === 'sun' ? 'Between the planets' : `${ref.name}, open space`) : ref.kind === 'station' ? `Near ${ref.name}`
       : `${the}, ${formatDistance(Math.max(0, length(state.ship.position) - ref.radius))} up`;
     const money = `${state.credits.toLocaleString('en-GB')} cr`;
     p.text(c + 14, 26, place, { size: 19, color: INK.text, max: 470 - money.length * 13 });
@@ -551,14 +581,16 @@ export class CockpitHUD {
       p.text(x + KEY.w / 2, 17, label, { size: 16, align: 'center', color, bold: lit || offer });
       p.text(x + KEY.w / 2, 33, hint, { size: 12, align: 'center', color: offer ? color : INK.amber });
     };
-    key('AUTO', 'P', () => sim.toggleAutopilot(), !!state.autopilot);
+    key('AUTO', 'P', () => sim.toggleAutopilot(), !!state.autopilot || !!state.jump);
     key('CRUISE', 'J', () => sim.toggleCruise(), state.cruise);
     key('ASSIST', 'Z', () => sim.toggleAssist(), state.assist);
     key('STOP', 'X', () => sim.stop(), state.stopping);
     const wild = !!state.landed && !state.docked;
     // There is no orbit to enter among the rocks or on the ground, so the key serves the miner there.
     const { offer } = sim.fleet;
-    if (offer) key(sim.fleet.demand ? 'PAY OFF' : 'HELP', 'B', () => { sim.fleet.hail(); }, false, true);
+    const tanker = sim.drive.offer;
+    if (tanker) key('TANKER', 'B', () => { sim.drive.callTanker(); }, false, true);
+    else if (offer) key(sim.fleet.demand ? 'PAY OFF' : 'HELP', 'B', () => { sim.fleet.hail(); }, false, true);
     else if (wild || state.rock || state.drill !== null) key('MINE', 'B', () => sim.miner.use(), state.drill !== null, state.drill === null && (wild ? !!sim.miner.nearRig || !sim.miner.refusal() : specOf(ship).cutter > 0 && (sim.miner.fix?.gap ?? 9) <= CUT_RANGE));
     else key('ORBIT', 'G', () => sim.toggleOrbit(), state.circling || (!!path && path.low >= ref.surfaceRadius));
     key('NAV', 'Tab', () => on.open('nav'), page === 'nav');
@@ -593,9 +625,10 @@ export class CockpitHUD {
     const next = steps.findIndex(([, done]) => !done);
     if (next === -1) this.guideDone += dt;
     this.guide = state.docked && !this.console.open && this.guideDone > 6 ? 'Press K to trade, or F to launch'
+      : this.sim.drive.offer ? `Too little fuel to jump, and none for sale here. Press B to ${this.sim.drive.offer}.`
       : state.docking ? '' : this.guideDone <= 6
         ? (next === -1 ? 'Well flown. The Solar System is yours.' : `${flying ? 'First flight' : career ? 'Freelance pilot' : 'First trade'} ${next + 1} of 4: ${steps[next][0]}`)
-        : !state.autopilot && !state.targetId && !view.steering
+        : !state.autopilot && !state.targetId && !state.star && !view.steering
           ? (view.external ? 'Click or drag the view to steer with the mouse' : 'Click the window to look round. Right button steers.') : '';
   }
 }
