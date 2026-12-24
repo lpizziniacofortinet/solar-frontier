@@ -5,7 +5,8 @@
 <h3 align="center">One small ship. The whole Solar System. Thirty-one other stars.<br>Nobody is going to tell you what to do.</h3>
 
 <p align="center">
-  <a href="#fly-in-two-minutes"><b>Fly now</b></a> ·
+  <a href="https://lpizziniacofortinet.github.io/solar-frontier/"><b>Play in your browser</b></a> ·
+  <a href="#fly-in-two-minutes">Fly now</a> ·
   <a href="docs/MANUAL.md">Pilot's manual</a> ·
   <a href="docs/MANUAL.md#controls">Controls</a> ·
   <a href="#under-the-hood">Under the hood</a>
