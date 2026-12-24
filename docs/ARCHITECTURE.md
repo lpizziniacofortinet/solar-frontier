@@ -192,6 +192,7 @@ How the design serves them:
 - **Ports** are bodies of kind `port` in `data/stations.ts` with a latitude and longitude. They are never the ship's
   frame of reference; the world they stand on is. The game levels the ground round them.
 - `sim/Surface.ts` holds the turning ground frame, instruments and ground avoidance; `sim/Landing.ts` the landing computer.
+- Time runs at normal speed while a missile flies, pirates attack or the police check the hold (`TimeControl.ts`).
 - `GameState.landed` keeps the ship's place in the world's own axes, so it stays put at any time setting.
 
 ## What could come next

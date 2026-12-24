@@ -24,9 +24,10 @@ const floorLevel = (value: number): number => {
 
 /** The fastest time setting that is safe now, and why it is not faster. */
 export function warpLimit(
-  state: GameState, system: SolarSystem, eph: Ephemeris, piloting: boolean, mapOpen: boolean,
+  state: GameState, system: SolarSystem, eph: Ephemeris, piloting: boolean, mapOpen: boolean, missiles = false,
 ): WarpLimit {
-  const limit = flightLimit(state, system, eph, piloting, mapOpen);
+  // Missiles fly in real time, so everything else has to as well.
+  const limit = missiles ? { max: 1, reason: 'missile in flight' } : flightLimit(state, system, eph, piloting, mapOpen);
   // Do not let a deadline slip by between two blinks.
   for (const m of state.missions.active) {
     const max = Math.max(10, floorLevel((m.deadline - state.time) / DEADLINE_LOOKAHEAD));
@@ -43,6 +44,7 @@ function flightLimit(
   const world = system.get(ship.refId);
   if (!state.docked && !state.landed) for (const c of state.craft) {
     if (c.mood === 'attack' || c.mood === 'demand') return { max: 1, reason: 'pirates or police close by' };
+    if (c.mood === 'inspect') return { max: 1, reason: 'police check' };
     if (c.mood === 'convoy') return { max: 1, reason: 'escort' };
   }
   if (state.docking) {

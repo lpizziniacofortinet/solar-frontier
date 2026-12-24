@@ -7,6 +7,7 @@ import { COMMODITIES } from '../src/data/commodities';
 import { UPGRADES } from '../src/data/upgrades';
 import { SURVEYS } from '../src/data/surveys';
 import { TERRAIN } from '../src/data/terrain';
+import { rocksRound } from '../src/sim/Asteroids';
 import { AU } from '../src/sim/constants';
 import { listing } from '../src/sim/Economy';
 import { distance, length, vec } from '../src/sim/math';
@@ -163,6 +164,19 @@ describe('the hyperdrive', () => {
     expect(state.ship.hull).toBeGreaterThan(5);
     expect(sim.system.id !== 'alpha-centauri' || length(state.ship.position) > 20 * AU).toBe(true);
     expect(new JumpDesk(new Simulation()).riskOf('alpha-centauri')).toBeGreaterThan(0);
+  });
+
+  it('leaves the rocks of the belt behind', () => {
+    const rock = rocksRound(vec(2.66 * AU, 900, 4000))[0], inside = { ...rock.at, x: rock.at.x + rock.size * 0.1 };
+    const drift = (star: string) => {
+      const sim = traveller(3), { ship } = sim.state;
+      if (star !== 'sun') sim.travel(star);
+      Object.assign(ship, { refId: star, position: { ...inside }, velocity: vec() });
+      sim.tick();
+      return distance(ship.position, inside);
+    };
+    expect(drift('sun')).toBeGreaterThan(rock.size * 0.3);
+    expect(drift(others[0].id)).toBeLessThan(0.001);
   });
 
   it('survives saving anywhere, and a tanker saves the stranded', () => {

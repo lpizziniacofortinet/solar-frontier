@@ -4,7 +4,7 @@ import { type Vec3, cross, normalize, scale, sub } from '../sim/math';
 import type { Ephemeris, SolarSystem } from '../sim/SolarSystem';
 import { east } from '../sim/Surface';
 import { glowSprite } from './ShipView';
-import { type Light, Structure } from './Place';
+import { type Light, Structure, discard } from './Place';
 import { Kit } from './structures/Kit';
 import type { Bounce } from './structures/Bounce';
 import { LAMPS, PORT_DESIGNS, type PortDesign } from './structures/ports';
@@ -93,7 +93,7 @@ export class PortView {
     };
   }
 
-  dispose(): void { this.built?.dispose(); this.floor.geometry.dispose(); this.floor.material.dispose(); }
+  dispose(): void { this.built?.dispose(); discard(this.group); }
 
   update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, seconds: number, light: Light, dt: number): void {
     const at = eph.position[this.body.id];

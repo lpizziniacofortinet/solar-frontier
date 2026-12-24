@@ -17,6 +17,16 @@ const BUDGET = 3;
 /** Places waiting for their lamplight, nearest wish first. */
 const waiting: Structure[] = [];
 
+/** Give back the graphics memory of everything in a group. */
+export function discard(group: THREE.Group): void {
+  group.traverse((o) => {
+    if (o instanceof THREE.Mesh || o instanceof THREE.Points) o.geometry.dispose();
+    // All sprites share one geometry, which stays.
+    else if (!(o instanceof THREE.Sprite)) return;
+    for (const m of [o.material].flat()) m.dispose();
+  });
+}
+
 /** The part of a station that turns together, or a whole port: its meshes, what surrounds them, and its own lamplight. */
 export class Structure {
   readonly around = new Surroundings();
@@ -39,12 +49,10 @@ export class Structure {
 
   dispose(): void {
     this.work = null;
+    const place = waiting.indexOf(this);
+    if (place >= 0) waiting.splice(place, 1);
     this.around.uniforms.uBounce.value?.dispose();
-    this.group.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
-      for (const m of [o.material].flat()) m.dispose();
-    });
+    discard(this.group);
   }
 
   /** Carry on with the light map for a few milliseconds. True when it is finished. */

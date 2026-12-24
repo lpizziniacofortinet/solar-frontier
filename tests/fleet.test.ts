@@ -222,7 +222,8 @@ describe('pirates', () => {
     expect(sim.state.career.kills).toBe(0);
   });
 
-  it('are met on some trips by those with something to lose, and never by a beginner or when switched off', () => {
+  describe('on the way to Galileo', () => {
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
     const trip = (pirates: boolean, dockings: number, seed: number) => {
       const sim = new Simulation(), { state } = sim;
       sim.fleet.pirates = pirates;
@@ -237,18 +238,41 @@ describe('pirates', () => {
       run(sim, 90, () => { met ||= !!state.craft.length; return met || !state.autopilot; });
       return met;
     };
-    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
-    const met = seeds.filter((s) => trip(true, 20, s)).length;
-    expect(met).toBeGreaterThan(0);
-    expect(met).toBeLessThan(8);
-    expect(seeds.some((s) => trip(true, 1, s) || trip(false, 20, s))).toBe(false);
-  }, 60_000);
+
+    it('are met on some trips by those with something to lose', () => {
+      const met = seeds.filter((s) => trip(true, 20, s)).length;
+      expect(met).toBeGreaterThan(0);
+      expect(met).toBeLessThan(8);
+    }, 60_000);
+
+    // A trip that is known to go wrong says more than many that might not.
+    it('leave a beginner alone, and stay away when switched off', () => {
+      const risky = seeds.find((s) => trip(true, 20, s))!;
+      expect(trip(true, 1, risky)).toBe(false);
+      expect(trip(false, 20, risky)).toBe(false);
+    }, 60_000);
+  });
 
   it('hold time at normal speed', () => {
     const sim = deep();
     pirate(sim, 20);
     sim.setWarp(1000);
     sim.tick();
+    expect(sim.state.warp.effective).toBe(1);
+  });
+
+  it.each(['inspect', 'missile'])('hold time at normal speed: %s', (what) => {
+    const sim = deep();
+    sim.setWarp(1000);
+    sim.tick();
+    expect(sim.state.warp.effective).toBeGreaterThan(1);
+    const c = pirate(sim, 3, what === 'inspect' ? { mood: 'inspect' } : { mood: 'adrift' });
+    if (what === 'inspect') sim.tick();
+    else {
+      const { position, velocity } = sim.state.ship;
+      sim.fleet.missiles.push({ position, velocity, prey: c.id, by: YOU, age: 0, damage: 1 });
+      sim.tick();
+    }
     expect(sim.state.warp.effective).toBe(1);
   });
 

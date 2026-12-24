@@ -341,6 +341,7 @@ export class BodyView {
   readonly surfaceUniforms: Record<string, THREE.IUniform>;
   private readonly globe: THREE.Mesh;
   private shell: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
+  private rings: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial> | null = null;
   private readonly occluders: THREE.Vector4[] = [];
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpMat = new THREE.Matrix4();
@@ -391,6 +392,7 @@ export class BodyView {
         side: THREE.DoubleSide, transparent: true, depthWrite: false,
       }));
       rings.renderOrder = 1;
+      this.rings = rings;
       this.spin.add(rings);
     }
     this.group.add(this.spin);
@@ -445,6 +447,8 @@ export class BodyView {
   dispose(): void {
     this.surface.dispose();
     this.shell?.material.dispose();
+    this.rings?.geometry.dispose();
+    this.rings?.material.dispose();
     this.shared.uRingMap.value?.dispose();
   }
 }

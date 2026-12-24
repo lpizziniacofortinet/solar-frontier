@@ -42,6 +42,23 @@ describe('the radio', () => {
     for (const role of ['tower', 'docker', 'officer', 'police', 'pilot', 'pirate'] satisfies Role[]) for (const which of ['a', 'b']) expect(files).toContain(`../src/assets/faces/${role}-${which}.webp`);
   });
 
+  it('shows no words before the channel is open', () => {
+    const sim = deep();
+    trader(sim);
+    sim.radio.hail();
+    let quiet = 0, last = 0;
+    run(sim, 20, () => {
+      const { now } = sim.radio;
+      if (!now || now.mine) return false;
+      if (!now.text) { quiet++; expect(last).toBe(0); return false; }
+      expect(now.text.length).toBeGreaterThanOrEqual(last);
+      last = now.text.length;
+      return !now.talking;
+    });
+    expect(quiet).toBeGreaterThan(20);
+    expect(last).toBeGreaterThan(5);
+  });
+
   it('keeps every line within its screens', () => {
     const facts: Record<string, string> = { ship: 'Pathfinder', place: 'Conamara Ice Base', other: 'Distant Ferryman', load: 'scientific equipment', good: 'scientific equipment', cheap: 'industrial materials', dear: 'scientific equipment', to: 'Conamara Ice Base',
       from: 'Conamara Ice Base', source: 'Woomera Spaceport', price: '12,345', cost: '12,345', pay: '12,345', fine: '12,345', tonnes: '36', time: '47 hours', star: 'Epsilon Eridani', power: 'Free Stations League', quarry: 'Grinning Magpie', dock: 'dock' };

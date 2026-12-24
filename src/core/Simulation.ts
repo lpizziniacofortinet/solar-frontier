@@ -545,7 +545,7 @@ export class Simulation {
       if (state.cruise) { state.cruise = false; this.say('Cruise off'); }
     }
 
-    const limit = warpLimit(state, this.system, this.eph, input.thrust !== 0, this.mapOpen);
+    const limit = warpLimit(state, this.system, this.eph, input.thrust !== 0, this.mapOpen, this.fleet.missiles.length > 0);
     state.warp.effective = Math.min(state.warp.requested, limit.max);
     state.warp.reason = state.warp.requested > limit.max ? limit.reason : '';
 
@@ -674,7 +674,7 @@ export class Simulation {
       if (state.assist && isSolid(world.id)) {
         dv = add(dv, groundGuard(ship, add(relative, dv), world, system.orientation(world, this.eph), spec.acceleration, dt));
       }
-      else if (state.assist && world.kind === 'star' && !skims(world, length(ship.position))) dv = add(dv, this.rockGuard(add(relative, dv), dt));
+      else if (state.assist && world.id === 'sun' && !skims(world, length(ship.position))) dv = add(dv, this.rockGuard(add(relative, dv), dt));
       else if (state.assist && skims(world, length(ship.position))) dv = add(dv, this.stayUp(world, add(relative, dv), dt));
       boost = this.applied.boost && this.applied.thrust !== 0;
       if (state.stopping && length(relative) <= length(dv) + 1e-9) state.stopping = false;
@@ -930,7 +930,8 @@ export class Simulation {
     const { ship } = state;
     if (this.berth) return;
     const body = system.get(ship.refId);
-    if (body.kind === 'star' && !state.autopilot) this.touchRocks();
+    // Only the Sun has a belt of rocks.
+    if (body.id === 'sun' && !state.autopilot) this.touchRocks();
     const r = length(ship.position);
     const at = this.closeIn;
     if (at && this.touchPlace(at, r)) return;

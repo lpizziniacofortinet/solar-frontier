@@ -37,18 +37,25 @@ export class Worlds {
   /** Paint the worlds of the system that `system` is at, one for each step. */
   static *make(gl: THREE.WebGLRenderer, system: SolarSystem, width: number, starlight: THREE.Color): Generator<{ done: number; name: string }, Worlds> {
     const starId = system.id, baker = new PlanetBaker(gl, width), painted = new Map<string, Painted>(), textures = new Map<string, THREE.Texture>();
-    const globes = system.bodies.filter((b) => b.kind === 'planet' || b.kind === 'moon');
-    for (const [i, body] of globes.entries()) {
-      yield { done: i / globes.length, name: body.name };
-      const p = baker.bake(body);
-      painted.set(body.id, p);
-      textures.set(body.id, p.map);
-      if (!isSea(body)) continue;
-      yield { done: (i + 0.5) / globes.length, name: `clouds of ${body.name}` };
-      painted.set(`${body.id}/clouds`, baker.bake(body, true));
+    let finished = false;
+    try {
+      const globes = system.bodies.filter((b) => b.kind === 'planet' || b.kind === 'moon');
+      for (const [i, body] of globes.entries()) {
+        yield { done: i / globes.length, name: body.name };
+        const p = baker.bake(body);
+        painted.set(body.id, p);
+        textures.set(body.id, p.map);
+        if (!isSea(body)) continue;
+        yield { done: (i + 0.5) / globes.length, name: `clouds of ${body.name}` };
+        painted.set(`${body.id}/clouds`, baker.bake(body, true));
+      }
+      finished = true;
+      return new Worlds(starId, system, textures, painted, starlight);
+    } finally {
+      baker.dispose();
+      // Given up half way, when another system was entered first.
+      if (!finished) for (const p of painted.values()) p.free();
     }
-    baker.dispose();
-    return new Worlds(starId, system, textures, painted, starlight);
   }
 
   dispose(): void {

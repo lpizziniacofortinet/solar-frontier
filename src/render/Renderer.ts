@@ -195,6 +195,7 @@ export class Renderer {
     if (this.makingFor !== this.system.id) {
       this.makingFor = this.system.id;
       this.sky.enter(this.system.id, this.system.sun.radius);
+      this.making?.return(undefined as never);
       this.making = Worlds.make(this.gl, this.system, this.textureWidth, this.sky.starlight.clone());
       return;
     }
@@ -213,6 +214,7 @@ export class Renderer {
   /** How far the drive is charged, and what colour waits at the other end. */
   private jump(state: GameState, seconds: number, dt: number): void {
     const { jump } = state, inside = jump?.phase === 'tunnel' || !this.ready;
+    if (!inside && jump?.phase !== 'charge' && !this.tunnel.mesh.visible) return;
     const goal = new THREE.Color(starNamed(jump?.to ?? this.system.id)!.color);
     const turn = this.cockpit.group.quaternion.clone().invert().multiply(this.spaceCamera.quaternion);
     this.tunnel.update(inside, jump?.phase === 'charge' ? 1 - jump.left / CHARGE : 0, goal, this.spaceCamera, new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(turn)), seconds, dt);
@@ -429,7 +431,7 @@ export class Renderer {
     if (site && site !== body.id) { height -= PAD / METRE; loose = 0.75; }
     const air = body.def.atmosphere?.[3] ?? 0, high = -dot(up, normalize(frame.shipPosition));
     const color = new THREE.Color(body.def.color).lerp(new THREE.Color(1, 1, 1), 0.12).multiplyScalar(0.06 + 0.3 * this.air.daylight + 0.95 * Math.min(1, Math.max(0, high) * 3) * this.lit.seen).multiply(this.air.sunlight);
-    const down = !!state.docked;
+    const down = !!(state.docked || state.landed);
     this.landingDust.update(height, loose, down ? 0 : 1, new THREE.Vector3(up.x, up.y, up.z), Math.min(1, air * 2), color, dt);
     // Seen from the seat, the ship's middle is somewhere else.
     const home = external ? this.near : this.outside, { mesh } = this.landingDust;

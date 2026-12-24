@@ -65,8 +65,8 @@ export class RadioDesk extends Desk {
     if (!call) return null;
     const { from, text } = call.lines[this.line];
     if (this.said) return { from, text: this.said, talking: false, mine: true, replies: [], patience: 0 };
-    const shown = Math.floor(this.age * PACE), done = shown >= text.length, replies = done && this.line === call.lines.length - 1 ? this.answers : [];
-    return { from, text: done ? text : text.slice(0, shown), talking: !done, mine: false, replies: replies.map((r) => r.text), patience: replies.length ? Math.max(0, 1 - (this.age - text.length / PACE) / PATIENCE) : 0 };
+    const shown = Math.max(0, Math.floor(this.age * PACE)), done = shown >= text.length, replies = done && this.line === call.lines.length - 1 ? this.answers : [];
+    return { from, text: done ? text : text.slice(0, shown), talking: !done && this.age >= 0, mine: false, replies: replies.map((r) => r.text), patience: replies.length ? Math.max(0, 1 - (this.age - text.length / PACE) / PATIENCE) : 0 };
   }
   private get answers(): Reply[] { return this.call?.replies.filter((r) => !r.open || r.open()) ?? []; }
   /** Seconds into this line; below 0 while the channel opens. */

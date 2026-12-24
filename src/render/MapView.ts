@@ -30,6 +30,7 @@ export class MapView {
   private readonly local = new THREE.Group();
   readonly chart = new StarChart();
   private readonly orbits = new Map<string, THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>>();
+  private readonly sphere = new THREE.SphereGeometry(1, 40, 24);
   private readonly globes = new Map<string, THREE.Mesh>();
   private readonly route: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
   private routePositions = new Float32Array(3 * 3);
@@ -65,7 +66,6 @@ export class MapView {
     this.orbits.clear();
     this.focusId = system.sun.id;
     this.frame('inner');
-    const sphere = new THREE.SphereGeometry(1, 40, 24);
     for (const body of system.bodies) {
       const material = body.kind === 'star' || body.isStation
         ? new THREE.MeshBasicMaterial({ color: body.kind === 'star' && body.id === 'sun' ? 0xffe2b0 : body.def.color })
@@ -77,7 +77,7 @@ export class MapView {
               // The map is drawn to a picture for the cockpit's screen, which holds linear light.
               gl_FragColor = vec4(pow(texture2D(uMap, vUv).rgb * (0.35 + 0.75 * sqrt(max(dot(normalize(vN), uSun), 0.0))), vec3(2.2)), 1.0); }`,
         });
-      const globe = new THREE.Mesh(sphere, material);
+      const globe = new THREE.Mesh(this.sphere, material);
       globe.frustumCulled = false;
       this.globes.set(body.id, globe);
       this.local.add(globe);

@@ -248,7 +248,7 @@ export class Sound {
   private rush(frequency: number, level: number, seconds: number, wait = 0): void {
     if (!this.ctx || !this.awake) return;
     const at = this.ctx.currentTime + wait, source = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter();
-    source.buffer = this.noise;
+    source.buffer = this.noise; source.loop = true;
     filter.type = 'bandpass'; filter.frequency.value = frequency; filter.Q.value = 0.8;
     source.connect(filter); filter.connect(this.fade(level, at, seconds));
     source.start(at, Math.random() * (LOOP - 1)); source.stop(at + seconds + 0.02);
