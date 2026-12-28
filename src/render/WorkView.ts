@@ -7,6 +7,7 @@ import { type Rig, storedIn } from '../sim/Rigs';
 import type { SolarSystem } from '../sim/SolarSystem';
 import { east, groundRadius } from '../sim/Surface';
 import { glowSprite } from './ShipView';
+import type { Particles } from './Particles';
 import { finishes, Kit } from './structures/Kit';
 import { Surroundings } from './weather';
 
@@ -56,9 +57,6 @@ export class CutterView {
   private readonly beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   private readonly glare = glowSprite(0xffb066, 1);
   private readonly heart = glowSprite(0xfff0d8, 1);
-  private readonly grit: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
-  private readonly bits = Array.from({ length: 70 }, () => ({ at: new THREE.Vector3(), way: new THREE.Vector3(), age: 9 }));
-  private next = 0;
 
   constructor() {
     // Thin and unlit where it leaves the ship, or it would fill the windshield.
@@ -66,13 +64,11 @@ export class CutterView {
     for (let i = 0; i < y.count; i++) { const s = Math.min(1, y.getY(i) * 3); shade.push(s, s, s); }
     rod.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
     this.beam = new THREE.Mesh(rod, new THREE.MeshBasicMaterial({ color: 0xffa64d, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    this.grit = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.bits.length * 3), 3)),
-      new THREE.PointsMaterial({ color: 0xffc58a, size: 2.4, sizeAttenuation: false, transparent: true, depthWrite: false }));
-    for (const o of [this.beam, this.grit]) o.frustumCulled = false;
-    this.group.add(this.beam, this.glare, this.heart, this.grit);
+    this.beam.frustumCulled = false;
+    this.group.add(this.beam, this.glare, this.heart);
   }
 
-  update(on: boolean, fix: RockFix | null, frame: Snapshot, eye: Vec3, seconds: number, dt: number): void {
+  update(on: boolean, fix: RockFix | null, frame: Snapshot, speed: Vec3, eye: Vec3, seconds: number, grit: Particles, span: number): void {
     this.group.visible = on && !!fix;
     if (!on || !fix) return;
     const nose = rotate(frame.attitude, { x: 0, y: 0, z: -1 }), under = rotate(frame.attitude, { x: 0, y: -1, z: 0 });
@@ -84,22 +80,15 @@ export class CutterView {
     this.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.divideScalar(l));
     const w = 0.0007 * (1 + 0.25 * Math.sin(seconds * 71));
     this.beam.scale.set(w, l, w);
+    // The glare stands a little off the rock, or its hills would hide it.
+    b.addScaledVector(v3(way), -(fix.rock.size * 0.015 + Math.min(0.02, fix.gap * 0.08)));
     this.glare.position.copy(b); this.heart.position.copy(b);
     this.glare.scale.setScalar(b.length() * (0.10 + 0.02 * Math.sin(seconds * 53))); this.heart.scale.setScalar(b.length() * 0.035);
-    const p = this.grit.geometry.attributes.position;
-    for (let k = 0; k < 2; k++) {
-      const bit = this.bits[this.next = (this.next + 1) % this.bits.length];
-      bit.at.copy(v3(addScaled(sub(add(hit, eye), fix.rock.at), way, 0)));
-      bit.way.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.22).addScaledVector(v3(way), -0.12);
-      bit.age = 0;
-    }
-    this.bits.forEach((bit, i) => {
-      bit.age += dt;
-      bit.at.addScaledVector(bit.way, dt);
-      const at = bit.age > 1.6 ? hit : { x: bit.at.x + fix.rock.at.x - eye.x, y: bit.at.y + fix.rock.at.y - eye.y, z: bit.at.z + fix.rock.at.z - eye.z };
-      p.setXYZ(i, at.x, at.y, at.z);
-    });
-    p.needsUpdate = true;
+    // The rock stands still, so against the ship it moves the other way.
+    const at = b.clone().add(v3(sub(eye, frame.shipPosition))).multiplyScalar(1000), back = v3(way).multiplyScalar(-26).sub(v3(speed).multiplyScalar(1000));
+    grit.emit('spark', { at, way: back, count: 95 * span, size: 0.12, round: 0.6, fling: 34, life: 0.8 });
+    grit.emit('ember', { at, way: back, count: 14 * span, size: 0.2, round: 0.6, fling: 16, life: 0.7 });
+    grit.emit('dust', { at, way: back.addScaledVector(v3(way), 16), count: 20 * span, size: 2.2, round: 1.2, fling: 6 });
   }
 }
 

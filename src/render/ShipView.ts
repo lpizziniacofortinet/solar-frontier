@@ -10,6 +10,7 @@ import { type Finish, Surroundings, lit, weathered } from './weather';
 import { cutout, cutoutMap } from './cutouts';
 import { plating, wrapPanels } from './plating';
 import { shades } from './ContactShade';
+import type { Particles } from './Particles';
 
 export const BLUEPRINTS: Record<string, Blueprint> = { wayfarer, swallow, pathfinder, packhorse, sentinel, atlas };
 
@@ -28,7 +29,7 @@ export class ShipView {
   private readonly retroFlares: THREE.Sprite[] = [];
   private readonly nozzles = new THREE.MeshBasicMaterial({ color: 0x112027 });
   private readonly retroNozzles = new THREE.MeshBasicMaterial({ color: 0x112027 });
-  private readonly jets: { sprite: THREE.Sprite; fires: (w: THREE.Vector3) => number }[] = [];
+  private readonly jets: { sprite: THREE.Sprite; out: THREE.Vector3; fires: (w: THREE.Vector3) => number; power: number }[] = [];
   private readonly containers: THREE.Object3D[] = [];
   private readonly strobes: THREE.Object3D[] = [];
   private readonly gear = new THREE.Group();
@@ -173,17 +174,17 @@ export class ShipView {
     if (!livery) this.group.add(this.engineLight);
 
     // Attitude jets: which ones fire follows from the way the ship is turning.
-    const jet = (x: number, y: number, z: number, fires: (w: THREE.Vector3) => number) => {
+    const jet = (x: number, y: number, z: number, out: [number, number, number], fires: (w: THREE.Vector3) => number) => {
       const sprite = glowSprite(0xdcecff, 0.8);
       sprite.position.set(x, y, z);
       this.group.add(sprite);
-      this.jets.push({ sprite, fires });
+      this.jets.push({ sprite, out: new THREE.Vector3(...out), fires, power: 0 });
     };
     const { nose: front, tail, side: wing } = plan.jets;
-    jet(0, front[1] - 1.1, front[2], (w) => w.x); jet(0, front[1] + 1.4, front[2] - 0.9, (w) => -w.x);
-    jet(0, tail[1] + 2.2, tail[2], (w) => w.x); jet(0, tail[1] - 2.2, tail[2], (w) => -w.x);
-    jet(front[0], front[1], front[2], (w) => w.y); jet(-front[0], front[1], front[2], (w) => -w.y);
-    for (const s of [1, -1]) for (const u of [1, -1]) jet(wing[0] * s, wing[1] + u * 1.3, wing[2], (w) => -w.z * s * u);
+    jet(0, front[1] - 1.1, front[2], [0, -1, 0], (w) => w.x); jet(0, front[1] + 1.4, front[2] - 0.9, [0, 1, 0], (w) => -w.x);
+    jet(0, tail[1] + 2.2, tail[2], [0, 1, 0], (w) => w.x); jet(0, tail[1] - 2.2, tail[2], [0, -1, 0], (w) => -w.x);
+    jet(front[0], front[1], front[2], [1, 0, 0], (w) => w.y); jet(-front[0], front[1], front[2], [-1, 0, 0], (w) => -w.y);
+    for (const s of [1, -1]) for (const u of [1, -1]) jet(wing[0] * s, wing[1] + u * 1.3, wing[2], [0, u, 0], (w) => -w.z * s * u);
   }
 
   /** `thrust` is 1 at full power; `push` is the change of turn rate, which is what jets cause. */
@@ -219,15 +220,40 @@ export class ShipView {
     for (const [part, goal, up, down] of [[engines, Math.min(1, level), 0.9, 0.22], [retros, Math.min(1, retro), 0.9, 0.22], [radiators, Math.min(1, level + retro), 0.25, 0.09]] as const) {
       part.value += (goal - part.value) * (1 - Math.exp(-dt * (goal > part.value ? up : down)));
     }
-    for (const { sprite, fires } of this.jets) {
-      const f = Math.min(1, Math.max(0, fires(push)));
+    for (const jet of this.jets) {
+      const { sprite } = jet, f = jet.power = Math.min(1, Math.max(0, jet.fires(push)));
       sprite.visible = f > 0.05;
-      sprite.scale.setScalar(0.8 + 2.4 * f);
+      sprite.scale.setScalar(0.6 + 1.2 * f);
     }
     const crates = Math.ceil(cargoShare * this.containers.length - 1e-6);
     this.containers.forEach((c, i) => { c.visible = i < crates; });
     const beat = seconds % 1.5;
     this.strobes.forEach((s, i) => { s.visible = beat > i * 0.12 && beat < i * 0.12 + 0.07; });
+  }
+
+  /**
+   * What the ship lets go of: glowing gas from its engines, puffs from its jets, and leaks and sparks once the hull is badly hurt.
+   * `at` and `way` are its place and speed against the pilot's ship, in metres.
+   */
+  shed(into: Particles, at: THREE.Vector3, way: THREE.Vector3, hull: number, dt: number): void {
+    const turn = this.group.quaternion, place = new THREE.Vector3(), out = new THREE.Vector3();
+    const from = (x: number, y: number, z: number, dx: number, dy: number, dz: number, fast: number) => { place.set(x, y, z).applyQuaternion(turn).add(at); out.set(dx, dy, dz).applyQuaternion(turn).multiplyScalar(fast).add(way); };
+    for (const [nozzles, power, back] of [[this.plan.engines, this.level, 1], [this.plan.retros, this.retro, -1]] as const) if (power > 0.05) for (const [x, y, z, r] of nozzles) {
+      from(x, y, z + back * r * 2, 0, 0, back, 55 + 45 * power);
+      into.emit('exhaust', { at: place, way: out, count: 75 * dt * Math.min(1.5, power), size: r * 0.5, round: r * 0.7, fling: 3 + 3 * r, life: 0.6 + 0.6 * power });
+    }
+    this.jets.forEach(({ sprite: { position: p }, out: d, power }) => {
+      if (power < 0.05) return;
+      from(p.x, p.y, p.z, d.x, d.y, d.z, 24);
+      into.emit('gas', { at: place, way: out, count: 130 * dt * power, size: 0.4, round: 0.15, fling: 4 });
+    });
+    const hurt = Math.max(0, (45 - hull) / 45);
+    if (hurt) for (const i of [2, 7]) {
+      const { sprite: { position: p }, out: d } = this.jets[i];
+      from(p.x, p.y, p.z, d.x * 0.8, d.y * 0.8, 0.6, 9);
+      into.emit('gas', { at: place, way: out, count: 55 * dt * hurt, size: 0.5, round: 0.2, fling: 2.5, life: 2.4 });
+      if (Math.random() < dt * 1.6 * hurt) into.emit('spark', { at: place, way: out, count: 14, size: 0.07, round: 0.2, fling: 16, life: 0.6 });
+    }
   }
 
   dispose(): void {

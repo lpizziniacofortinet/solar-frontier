@@ -10,9 +10,12 @@ import { specOf } from '../sim/Spacecraft';
 import { type Craft, YOU } from '../sim/Traffic';
 import { WreckView } from './WreckView';
 import { BLUEPRINTS, ShipView, glowSprite } from './ShipView';
+import type { Particles } from './Particles';
 
 /** Ships closer than this are drawn as models, and only so many of them; the rest are lights. */
 const MODEL = 16, MODELS = 6, WRECKS = 3;
+/** Closer than this they are seen to leave gas and sparks behind, km. A broken ship burns for so many seconds. */
+const SHED = 4, BURNS = 11;
 /** The share of asteroids that an old wreck drifts beside. */
 const OLD = 0.07;
 const v3 = (v: Vec3) => new THREE.Vector3(v.x, v.y, v.z);
@@ -52,7 +55,9 @@ export class CraftView {
     this.rod.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
   }
 
-  update(fleet: FleetDesk, own: { position: Vec3; velocity: Vec3 }, frame: Snapshot, eye: Vec3, pixels: number, sunSeen: number, seconds: number, dt: number): void {
+  /** `far` takes the sparks and fire of others, and `close` those of the pilot's own ship. `span` is the seconds of the game since the last frame. */
+  update(fleet: FleetDesk, own: { position: Vec3; velocity: Vec3 }, frame: Snapshot, eye: Vec3, pixels: number, sunSeen: number, seconds: number, dt: number, air: { far: Particles; close: Particles; span: number }): void {
+    const metres = (p: Vec3, v: Vec3) => v3(addScaled(sub(p, own.position), sub(v, own.velocity), -frame.lag)).multiplyScalar(1000), pace = (v: Vec3) => v3(sub(v, own.velocity)).multiplyScalar(1000);
     // Everything is placed from the pilot's ship, so that both are drawn at the same moment between two ticks.
     const at = (p: Vec3, v: Vec3) => sub(add(frame.shipPosition, addScaled(sub(p, own.position), sub(v, own.velocity), -frame.lag)), eye);
     const all = fleet.all.map((c) => { const p = at(c.ship.position, c.ship.velocity); return { c, p, d: length(p) }; }).sort((a, b) => a.d - b.d);
@@ -69,7 +74,12 @@ export class CraftView {
 
     this.ruins(fleet, all, at, frame, eye, sun, sunSeen, seconds);
     for (const { c, p, d } of all) {
-      if (near.has(c.id)) this.model(c, p, sun, sunSeen, seconds, dt);
+      if (near.has(c.id)) {
+        this.model(c, p, sun, sunSeen, seconds, dt);
+        if (d < SHED && air.span) this.models.get(c.id)!.shed(air.far, metres(c.ship.position, c.ship.velocity), pace(c.ship.velocity), c.ship.hull, air.span);
+      }
+      // A short in the wiring of a wreck, now and then.
+      if (c.kind === 'wreck' && d < SHED && Math.random() < air.span * 0.7) air.far.emit('spark', { at: metres(c.ship.position, c.ship.velocity), way: pace(c.ship.velocity), count: 16, size: 0.08, round: 9, fling: 14, life: 0.6 });
       if (c.kind === 'pod' && d < 12) {
         const pod = this.pods.get(c.id) ?? this.keep(this.pods, c.id, new THREE.Mesh(this.crate, this.crateSkin));
         pod.position.copy(v3(p));
@@ -86,7 +96,23 @@ export class CraftView {
 
     this.fire(fleet.shots, own.position, frame.shipPosition, eye, pixels);
     this.rockets(fleet, at, pixels, seconds);
-    this.flashes(fleet.bursts, at, pixels, dt);
+    this.flashes(fleet.bursts, at, pixels, dt, (b) => {
+      const into = b.on === YOU ? air.close : air.far, here = metres(b.position, b.velocity), way = pace(b.velocity);
+      if (b.kind === 'ship') blowUp(into, here, way, b.size / 0.12);
+      else spray(into, here, way, b.size / 0.012);
+    });
+    if (!air.span) return;
+    for (const m of fleet.missiles) {
+      const prey = pace((m.prey === YOU ? own : fleet.find(m.prey)?.ship ?? m).velocity);
+      air.far.emit('trail', { at: metres(m.position, m.velocity), way: prey.lerp(pace(m.velocity), 0.3), count: 80 * air.span, size: 1.3, round: 0.4, fling: 2.5 });
+    }
+    // What is left of a ship burns on until its air is gone.
+    for (const h of fleet.hulks) if (h.age < BURNS) {
+      const left = (1 - h.age / BURNS) ** 2, here = metres(h.position, h.velocity), way = pace(h.velocity);
+      air.far.emit('fire', { at: here, way, count: 26 * air.span * left, size: 2.2, round: 7, fling: 4 });
+      air.far.emit('smoke', { at: here, way, count: 9 * air.span * left, size: 3, round: 7, fling: 5 });
+      if (Math.random() < air.span * 2.5 * left) air.far.emit('spark', { at: here, way, count: 22, size: 0.1, round: 8, fling: 26 });
+    }
   }
 
   private keep<T extends THREE.Object3D>(store: Map<string, T>, id: string, made: T): T {
@@ -170,8 +196,8 @@ export class CraftView {
   }
 
   private rockets(fleet: FleetDesk, at: (p: Vec3, v: Vec3) => Vec3, pixels: number, seconds: number): void {
-    // Each is a flame with a tail of fading puffs behind it.
-    const TAIL = 5, need = fleet.missiles.length * TAIL;
+    // The flame of its motor. What trails behind it is gas.
+    const TAIL = 2, need = fleet.missiles.length * TAIL;
     while (this.flames.length < need) { const f = glowSprite(0xffc890, 1); f.frustumCulled = false; this.flames.push(f); this.group.add(f); }
     this.flames.forEach((f, i) => {
       const m = fleet.missiles[Math.floor(i / TAIL)], k = i % TAIL;
@@ -185,7 +211,7 @@ export class CraftView {
     });
   }
 
-  private flashes(bursts: Burst[], at: (p: Vec3, v: Vec3) => Vec3, pixels: number, dt: number): void {
+  private flashes(bursts: Burst[], at: (p: Vec3, v: Vec3) => Vec3, pixels: number, dt: number, throwOut: (b: Burst) => void): void {
     this.jolt = Math.max(0, this.jolt - dt * 3);
     const shields = bursts.filter((b) => b.kind === 'shield');
     while (this.shells.length < shields.length) { const s = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), shell()); s.frustumCulled = false; this.shells.push(s); this.group.add(s); }
@@ -201,7 +227,7 @@ export class CraftView {
       if (this.hit.has(b)) continue;
       this.hit.add(b);
       if (b.on === YOU) this.jolt = Math.min(1, this.jolt + 0.6);
-      if (b.kind !== 'shield') { const blast = this.blasts.find((x) => !x.group.visible) ?? this.another(); blast.start(b); }
+      if (b.kind !== 'shield') { const blast = this.blasts.find((x) => !x.group.visible) ?? this.another(); blast.start(b); throwOut(b); }
     }
     for (const b of this.hit) if (!bursts.includes(b)) this.hit.delete(b);
     for (const blast of this.blasts) if (blast.burst) blast.update(at, pixels);
@@ -239,18 +265,32 @@ const shell = () => new THREE.ShaderMaterial({
   transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
 });
 
-/** A hit on metal, or a ship that comes apart: a flash, a ball of fire, and glowing scraps that fly on. */
+/** Sparks off a hull, `k` times those of one pulse of a laser. */
+function spray(into: Particles, at: THREE.Vector3, way: THREE.Vector3, k: number): void {
+  const big = Math.sqrt(k);
+  into.emit('spark', { at, way, count: 26 * k, size: 0.09 * big, round: 2.5, fling: 48 * big, life: 0.7 * big });
+  into.emit('fire', { at, way, count: 5 * k, size: 1.1 * big, round: 1.5, fling: 9 * big, life: 0.45 * big });
+  into.emit('smoke', { at, way, count: 2 * k, size: 1.2 * big, round: 1.5, fling: 5, life: 0.5 });
+}
+
+/** A ship that comes apart: burning gas that cools as it spreads, sparks far out in front of it, and glowing bits that fly on. */
+function blowUp(into: Particles, at: THREE.Vector3, way: THREE.Vector3, k: number): void {
+  into.emit('fire', { at, way, count: 95 * k, size: 9 * k, round: 13 * k, fling: 62 * k });
+  into.emit('fire', { at, way, count: 40 * k, size: 4 * k, round: 6 * k, fling: 130 * k, life: 0.6 });
+  into.emit('smoke', { at, way, count: 34 * k, size: 11 * k, round: 14 * k, fling: 26 * k });
+  into.emit('spark', { at, way, count: 260 * k, size: 0.22, round: 8 * k, fling: 260, life: 1.4 });
+  into.emit('ember', { at, way, count: 90 * k, size: 0.3, round: 10 * k, fling: 70 });
+}
+
+/** The light of a hit on metal, or of a ship that comes apart. The gas and sparks are particles. */
 class Blast {
   readonly group = new THREE.Group();
   burst: Burst | null = null;
   private readonly flash = glowSprite(0xfff2d8, 1);
   private readonly fire = glowSprite(0xff8a3a, 1);
-  private readonly ways = Array.from({ length: 90 }, () => new THREE.Vector3().randomDirection().multiplyScalar(0.25 + 0.75 * Math.random()));
-  private readonly scraps = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(90 * 3), 3)),
-    new THREE.PointsMaterial({ color: 0xffb070, size: 2.4, sizeAttenuation: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
 
   constructor() {
-    this.group.add(this.fire, this.flash, this.scraps);
+    this.group.add(this.fire, this.flash);
     this.group.traverse((o) => { o.frustumCulled = false; });
     this.group.visible = false;
   }
@@ -260,15 +300,11 @@ class Blast {
   update(at: (p: Vec3, v: Vec3) => Vec3, pixels: number): void {
     const b = this.burst!, long = b.kind === 'ship' ? 2.6 : 0.4, t = b.age / long;
     if (t >= 0.98) { this.burst = null; this.group.visible = false; return; }
-    const p = at(b.position, b.velocity), d = length(p), least = (d * 10) / pixels;
+    const p = at(b.position, b.velocity), least = (length(p) * 10) / pixels;
     this.group.position.copy(v3(p));
     this.flash.scale.setScalar(Math.max(least, b.size * 3) * (1 - t));
     this.flash.material.opacity = Math.max(0, 1 - t * 5);
     this.fire.scale.setScalar(Math.max(least, b.size * (0.6 + 2.2 * Math.sqrt(t))));
-    this.fire.material.opacity = 0.9 * (1 - t) ** 2;
-    const s = this.scraps.geometry.attributes.position, reach = b.size * 6 * (1 - Math.exp(-t * 2.2));
-    this.ways.forEach((w, i) => s.setXYZ(i, w.x * reach, w.y * reach, w.z * reach));
-    s.needsUpdate = true;
-    this.scraps.material.opacity = (1 - t) ** 1.5;
+    this.fire.material.opacity = 0.4 * (1 - t) ** 2;
   }
 }

@@ -12,14 +12,16 @@ export interface Quality {
   relief: number;
   /** Chips, scratches and other fine wear on surfaces close by. */
   wear: boolean;
+  /** The share of sparks, gas and fire that is drawn, 0 to 1. */
+  sparks: number;
   /** Most pixels drawn for one of the page's, on fine displays. */
   pixels: number;
 }
 
 export const QUALITIES: readonly Quality[] = [
-  { name: 'Low', shadowTaps: 8, blockerTaps: 0, slices: 0, steps: 0, relief: 32, wear: false, pixels: 1 },
-  { name: 'Medium', shadowTaps: 12, blockerTaps: 8, slices: 2, steps: 4, relief: 48, wear: true, pixels: 1.5 },
-  { name: 'High', shadowTaps: 24, blockerTaps: 14, slices: 3, steps: 5, relief: 68, wear: true, pixels: 2 },
+  { name: 'Low', shadowTaps: 8, blockerTaps: 0, slices: 0, steps: 0, relief: 32, wear: false, sparks: 0.35, pixels: 1 },
+  { name: 'Medium', shadowTaps: 12, blockerTaps: 8, slices: 2, steps: 4, relief: 48, wear: true, sparks: 0.65, pixels: 1.5 },
+  { name: 'High', shadowTaps: 24, blockerTaps: 14, slices: 3, steps: 5, relief: 68, wear: true, sparks: 1, pixels: 2 },
 ];
 
 const LEAST = 0.62, STEP = 0.15;

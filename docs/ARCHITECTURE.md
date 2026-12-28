@@ -119,6 +119,15 @@ How the design serves them:
 - **Grown stations.** Three in ten stations at other stars have ribbed, pearly walls and greenish lamps (`GROWN` in `StationView.ts`). Their plan is that of the design they follow, so ships
   dock as anywhere else.
 
+## Sparks, gas and fire
+
+- `render/Particles.ts` moves them on the processor, in metres round the pilot's ship, and draws each cloud in one call: `far` for whatever is out there and `close` for what comes off the
+  pilot's own ship, which is drawn in another scene. They keep the speed they were let go with, so they stay behind when the ship speeds up (`Renderer.drift`). They stand still while
+  the game is paused and are cleared when time runs fast.
+- `KINDS` says how each kind looks through its life. To add an effect, call `emit` with a kind, a place and a speed. There are 2,600 at most in a cloud; Medium has 65% and Low 35% of that, and
+  every effect gets fewer by the same share (`sparks` in `Pace.ts`).
+- Ships shed them in `ShipView.shed` (engines, jets, leaks below 45% hull), fights in `CraftView` (hits, missiles, broken ships), the mining laser in `CutterView`. All of it is only looks.
+
 ## Shapes: asteroids, wrecks and things with holes
 
 - **Asteroids** come in eight shapes (`sim/RockShape.ts`): a height over every direction, with craters, that the rules and the picture both use. Each rock stretches its shape a little its

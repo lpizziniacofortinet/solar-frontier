@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { GRAPHICS, Pace, QUALITIES } from '../src/render/Pace';
+import { KINDS, MOST, type Matter, Particles } from '../src/render/Particles';
 import { STATIONS } from '../src/data/stations';
 import { BLUEPRINTS } from '../src/render/ShipView';
 import { Hull, section } from '../src/render/ships/kit';
@@ -45,6 +46,37 @@ describe('graphics that follow the frame rate', () => {
 describe('the finest wear', () => {
   it('is left out at Low only', () => { expect(QUALITIES.map((q) => q.wear)).toEqual([false, true, true]); });
   it('comes with grown stations at other stars, and never round the Sun', () => { for (const s of STATIONS) expect(s.body.paint).toBeUndefined(); });
+});
+
+describe('sparks and gas', () => {
+  const still = new THREE.Vector3(), here = (cloud: Particles, i = 0) => (cloud as unknown as { at: Float32Array }).at.slice(i * 3, i * 3 + 3);
+  it('are fewer at the lower levels', () => {
+    const shares = QUALITIES.map((q) => q.sparks);
+    expect([...shares].sort((a, b) => a - b)).toEqual(shares);
+    const cloud = new Particles(1);
+    cloud.share = 0.35;
+    for (let i = 0; i < 50; i++) cloud.emit('fire', { at: still, count: 500, size: 1 });
+    expect(cloud.count).toBe(cloud.room);
+    expect(cloud.room).toBeLessThan(MOST * 0.36);
+  });
+  it('die away, each kind in its own time', () => {
+    const cloud = new Particles(1);
+    for (const kind of Object.keys(KINDS) as Matter[]) cloud.emit(kind, { at: still, count: 20, size: 1 });
+    expect(cloud.count).toBe(20 * Object.keys(KINDS).length);
+    for (let i = 0; i < 60 * 8; i++) cloud.step(1 / 60, still);
+    expect(cloud.count).toBe(0);
+  });
+  it('stay behind when the ship speeds up', () => {
+    const cloud = new Particles(1);
+    cloud.emit('ember', { at: still, count: 1, size: 1 });
+    // One second at 30 m/s2 forwards leaves it 15 m behind.
+    for (let i = 0; i < 60; i++) cloud.step(1 / 60, new THREE.Vector3(0, 0, -0.5));
+    expect(here(cloud)[2]).toBeCloseTo(15.25, 1);
+  });
+  it('give off no light and hide nothing at the end of their lives', () => {
+    const out = [0, 0, 0, 0];
+    for (const kind of Object.values(KINDS)) { kind.look(1, out); for (const v of out) expect(v).toBeCloseTo(0, 6); }
+  });
 });
 
 describe('soft shadows', () => {

@@ -30,6 +30,8 @@ import { soften, softShadows } from './SoftShadow';
 import { RockView } from './RockView';
 import { MapView } from './MapView';
 import { EntryGlow } from './EntryGlow';
+import { Particles } from './Particles';
+import { gravityAt } from '../sim/FlightPhysics';
 import { DustView } from './DustView';
 import { ShipView, glowSprite } from './ShipView';
 import { CloudView } from './CloudView';
@@ -116,6 +118,11 @@ export class Renderer {
   private readonly dust = new DustView();
   private readonly entry = new EntryGlow();
   private readonly landingDust = new LandingDust();
+  /** Sparks, gas and fire: of whatever is out there, in kilometres, and of the pilot's own ship, in metres. */
+  private readonly far = new Particles(METRE);
+  private readonly close = new Particles(1);
+  /** The moment of the last frame and the ship's speed then, to carry them on. */
+  private readonly before = { time: 0, refId: '', velocity: vec() };
   /** Light from the sky, for ships and buildings on worlds with air. */
   private readonly skyLight = [new THREE.AmbientLight(0x9fb2c0, 0.35), new THREE.AmbientLight(0x9fb2c0, 0.5)];
   /** The ship's shadow on the ground close below it. */
@@ -153,7 +160,7 @@ export class Renderer {
     this.map = new MapView(system, worlds.textures);
     this.map.frameIn(1280, 800, MAP_WINDOW);
     this.rigs = new RigView(system);
-    this.space.add(this.cloud.mesh, this.asteroids.group, this.rocks.group, this.lane.group, this.cutter.group, this.rigs.group);
+    this.space.add(this.far.mesh, this.cloud.mesh, this.asteroids.group, this.rocks.group, this.lane.group, this.cutter.group, this.rigs.group);
     this.cockpit = new Cockpit(gl);
     this.cockpit.mapPane.material.map = this.mapPicture.texture;
     shades(this.cockpit.group);
@@ -267,8 +274,9 @@ export class Renderer {
     this.buoys.update(ready && near && near.distance < 40 && near instanceof StationView ? near : null, seconds);
     if (ready) this.ground.update(frame.eph, eye);
     this.asteroids.update(eye, this.gl.getPixelRatio(), state.time, state.ship.refId === 'sun' && !state.autopilot ? length(state.ship.velocity) : Infinity, frame.eph.position.ceres, this.pace.quality.relief);
+    const span = this.drift(state, frame);
     this.lane.update(work.approach, frame.eph.position[state.ship.refId], eye, seconds);
-    this.cutter.update(state.drill !== null, work.rock, frame, eye, seconds, dt);
+    this.cutter.update(state.drill !== null, work.rock, frame, state.ship.velocity, eye, seconds, this.far, span);
     this.cloud.update(state.cloud, state.time, eye, seconds);
     this.rigs.update(state.rigs, frame, eye, seconds, state.time);
     this.orbits.group.visible = this.showOrbits;
@@ -278,7 +286,7 @@ export class Renderer {
     this.rocks.update(low, frame.eph, low && this.system.orientation(low, frame.eph), eye, normalize(scale(eye, -1)), sunSeen);
     this.throughAir(state, frame, eye);
     this.lit = { ...this.air, seen: sunSeen };
-    this.others.update(work.fleet, state.ship, frame, eye, pixels, sunSeen, seconds, dt);
+    this.others.update(work.fleet, state.ship, frame, eye, pixels, sunSeen, seconds, dt, { far: this.far, close: this.close, span });
     if (this.air.daylight > 0.4) this.asteroids.group.visible = false;
     this.sky.update(eye, sunSeen, this.gl.getPixelRatio(), this.air.daylight, this.air.sunlight);
 
@@ -309,6 +317,7 @@ export class Renderer {
 
     this.entry.update(air.glow, new THREE.Vector3(air.heading.x, air.heading.y, air.heading.z), external, this.ship.plan.reach, rig.camera.position, dt);
     this.blowDust(state, frame, external, dt);
+    this.shed(state, air, frame, eye, external, sunSeen, span);
 
     this.cockpit.mapPane.visible = view.map;
     if (view.map && ready) {
@@ -519,6 +528,39 @@ export class Renderer {
     const [red, green, blue] = share.map((c) => Math.exp(-column * (c / mean) ** 2 * 1.15));
     this.air.sunlight.setRGB(red, green, blue);
     this.air.daylight = 0.97 * Math.min(1, air[3] * 3) * Math.min(1, thick * 1.6) * Math.max(0, Math.min(1, up * 5 + 0.7));
+  }
+
+  /** Carry sparks and gas on to this frame. Returns the seconds of the game that have passed, or 0 when there is nothing to add. */
+  private drift(state: GameState, frame: Snapshot): number {
+    const { before, far, close } = this, { ship } = state, time = state.time - frame.lag, span = time - before.time;
+    const gained = sub(ship.velocity, before.velocity), same = before.refId === ship.refId;
+    Object.assign(before, { time, refId: ship.refId, velocity: { ...ship.velocity } });
+    far.share = close.share = this.pace.quality.sparks;
+    // After a jump in time or place, whatever was there is far away.
+    if (span < 0 || span > 0.3 || !this.ready) { far.clear(); close.clear(); return 0; }
+    const extra = new THREE.Vector3(gained.x, gained.y, gained.z).multiplyScalar(1000);
+    if (!state.assist && same) { const g = gravityAt(ship.position, this.system.get(ship.refId).mu); extra.addScaledVector(new THREE.Vector3(g.x, g.y, g.z), -span * 1000); }
+    if (!same) extra.set(0, 0, 0);
+    else if (extra.length() > 400) { far.clear(); close.clear(); return 0; }
+    for (const cloud of [far, close]) cloud.step(span, extra);
+    return span;
+  }
+
+  /** What comes off the pilot's own ship, and both clouds handed over for drawing. */
+  private shed(state: GameState, air: AirState, frame: Snapshot, eye: Vec3, external: boolean, sunSeen: number, span: number): void {
+    const { far, close } = this, { ship } = state, still = new THREE.Vector3();
+    if (span && external && !state.docked && !state.landed) {
+      this.ship.shed(close, still, still, ship.hull, span);
+      // The air tears glowing flakes off a hull that comes in too fast.
+      const heat = Math.min(1, Math.max(0, (air.glow - 75) / 90)), { reach } = this.ship.plan;
+      if (heat) close.emit('spark', { at: new THREE.Vector3(air.heading.x, air.heading.y, air.heading.z).multiplyScalar(reach * 0.4), way: new THREE.Vector3(air.heading.x, air.heading.y, air.heading.z).multiplyScalar(-170), count: 70 * heat * span, size: 0.1, round: reach * 0.3, fling: 22, life: 0.6 });
+    }
+    const home = external ? this.near : this.outside, toSun = normalize(scale(eye, -1)), view = this.rig.camera.quaternion.clone().invert();
+    if (close.mesh.parent !== home) home.add(close.mesh);
+    const p = sub(frame.shipPosition, eye), way = new THREE.Vector3(toSun.x, toSun.y, toSun.z).applyQuaternion(view), light = new THREE.Color(1, 0.96, 0.9).multiplyScalar(0.08 + 0.92 * sunSeen);
+    far.mesh.position.set(p.x, p.y, p.z);
+    far.show(way, light);
+    close.show(way, light);
   }
 
   /** A hull that nears what it stands glows, first where it meets the air, and for a while after it has left it. */
