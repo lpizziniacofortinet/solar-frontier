@@ -2,6 +2,7 @@ import type { GameState } from '../core/GameState';
 import { SLOTS, type Settings, loadSlot, saveSettings } from '../core/SaveSystem';
 import { LONGEST } from '../core/SaveCheck';
 import type { SolarSystem } from '../sim/SolarSystem';
+import { GRAPHICS, type Graphics } from '../render/Pace';
 import { el, formatDate } from './format';
 import { type Gamepad, MOTIONS, PRESSES, type PadMap, type Source } from './Gamepad';
 
@@ -28,6 +29,8 @@ const CONTROLS: [string, [string, string][]][] = [
     ['L  O', 'Body labels, orbits'], ['N', 'Sound on, off'], ['H  Esc', 'This page, paused'],
   ]],
 ];
+
+const LEVELS: Record<Graphics, string> = { auto: 'Automatic', low: 'Low', medium: 'Medium', high: 'High' };
 
 export interface MenuActions {
   play: () => void;
@@ -103,7 +106,12 @@ export class Menu {
     toggle('Invert mouse pitch when steering', () => settings.invertY, (v) => { settings.invertY = v; });
     toggle('Pirates and distress calls between stations', () => settings.pirates, (v) => { settings.pirates = v; });
     toggle('People on the radio', () => settings.radio, (v) => { settings.radio = v; });
+    const level = el('select', '', '', el('label', '', 'Graphics', options));
+    for (const g of GRAPHICS) el('option', '', LEVELS[g], level).value = g;
+    level.value = settings.graphics;
+    level.addEventListener('change', () => { settings.graphics = level.value as Graphics; saveSettings(settings); });
     toggle('Glow and soft highlights (turn off on a slow computer)', () => settings.effects, (v) => { settings.effects = v; });
+    toggle('Show frame rate and cost', () => settings.meter, (v) => { settings.meter = v; });
     slider(options, 'Mouse sensitivity', [0.3, 2.5, 0.1], settings.sensitivity, (v) => { settings.sensitivity = v; saveSettings(settings); });
     showSide();
 

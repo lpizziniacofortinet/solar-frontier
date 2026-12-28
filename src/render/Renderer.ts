@@ -21,6 +21,10 @@ import { SightView } from './SightView';
 import { LENS, LandingDust, TIME } from './Effects';
 import { type Light, lampWork } from './Place';
 import { Glow } from './Glow';
+import { ContactShade, shades } from './ContactShade';
+import { GpuClock } from './GpuClock';
+import { type Graphics, Pace } from './Pace';
+import { soften, softShadows } from './SoftShadow';
 import { RockView } from './RockView';
 import { MapView } from './MapView';
 import { EntryGlow } from './EntryGlow';
@@ -119,16 +123,20 @@ export class Renderer {
   private readonly glow: Glow;
   /** Glow and soft highlights; without them everything is drawn straight to the screen. */
   effects = true;
-  /** The glow was given up, because frames were slow even at the lowest resolution. */
-  private spent = false;
-  /** Resolution multiplier, lowered automatically when frames run long. */
-  private quality = 1;
-  private slow = 0;
-  private fast = 0;
+  private readonly pace = new Pace();
+  private readonly clock: GpuClock;
+  /** Shade in the corners of what is near outside, and of the ship or its cabin. */
+  private readonly shadeOutside: ContactShade;
+  private readonly shadeNear: ContactShade;
+  /** The pilot's own ship as the station's Sun sees it: nothing to look at, but it casts a shadow. */
+  private readonly double = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
 
   private constructor(gl: THREE.WebGLRenderer, private readonly system: SolarSystem, sky: SkyView, worlds: Worlds, private readonly textureWidth: number) {
     this.gl = gl;
     this.glow = new Glow(gl);
+    this.clock = new GpuClock(gl.getContext() as WebGL2RenderingContext);
+    this.shadeOutside = new ContactShade(gl);
+    this.shadeNear = new ContactShade(gl);
     this.sky = sky;
     this.worlds = worlds;
     this.space.add(this.sky.group, worlds.group);
@@ -137,13 +145,16 @@ export class Renderer {
     this.stationSun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.stationSun.shadow.camera, { left: -0.42, right: 0.42, top: 0.42, bottom: -0.42, near: 0.1, far: 1.4 });
     this.stationSun.shadow.normalBias = 0.0015;
-    this.space.add(this.buoys.group, this.others.group, this.stationSun, this.stationSun.target, this.skyLight[0]);
+    this.space.add(this.buoys.group, this.others.group, this.stationSun, this.stationSun.target, this.skyLight[0], this.double);
+    this.double.scale.setScalar(METRE);
+    this.shadowOf(this.ship);
     this.map = new MapView(system, worlds.textures);
     this.map.frameIn(1280, 800, MAP_WINDOW);
     this.rigs = new RigView(system);
     this.space.add(this.cloud.mesh, this.asteroids.group, this.rocks.group, this.lane.group, this.cutter.group, this.rigs.group);
     this.cockpit = new Cockpit(gl);
     this.cockpit.mapPane.material.map = this.mapPicture.texture;
+    shades(this.cockpit.group);
     this.sights = new SightView(system);
     this.band = new InstrumentBand(this.cockpit.displays, this.cockpit.radio);
     this.retroMount.add(...this.retroGlow);
@@ -161,7 +172,7 @@ export class Renderer {
   /** Create the renderer and draw all planet textures, reporting progress from 0 to 1. */
   static async create(canvas: HTMLCanvasElement, system: SolarSystem, textureWidth: number, progress: (p: number, name: string) => void): Promise<Renderer> {
     const gl = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-    gl.shadowMap.enabled = true;
+    softShadows(gl);
     gl.autoClear = false;
     const width = Math.min(textureWidth, gl.capabilities.maxTextureSize);
     const sky = new SkyView(gl);
@@ -180,7 +191,7 @@ export class Renderer {
   resize(): void {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.quality);
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, this.pace.quality.pixels) * this.pace.scale);
     this.gl.setSize(this.width, this.height, false);
     for (const camera of [this.spaceCamera, this.rig.camera]) camera.aspect = this.width / this.height;
     this.sights.resize(this.width, this.height);
@@ -222,7 +233,7 @@ export class Renderer {
 
   draw(state: GameState, air: AirState, work: { approach: Approach | null; rock: RockFix | null; fleet: FleetDesk; drive: JumpDesk }, frame: Snapshot, seconds: number, dt: number, view: ViewOptions): void {
     const { rig } = this;
-    this.watchFrameTime(dt);
+    if (this.pace.watch(dt)) this.resize();
     if (!this.ready) this.prepare();
     // The worlds of the last star are gone, and those of the next are not finished.
     const { ready } = this;
@@ -313,15 +324,19 @@ export class Renderer {
 
     this.gl.info.autoReset = false;
     this.gl.info.reset();
+    this.clock.begin();
+    this.corners(external, camera);
     this.gl.clear();
     // Whatever is outside goes through the glow. The cabin does not, so that its screens stay crisp.
-    if (!this.effects) this.spent = false;
-    const glows = this.effects && !this.spent && this.glow.possible;
+    if (!this.effects) this.pace.spent = false;
+    const glows = this.effects && !this.pace.spent && this.glow.possible;
     if (glows) this.glow.begin();
+    this.shadeOutside.use();
     if (ready) this.gl.render(this.space, camera);
     if (this.tunnel.mesh.visible) this.gl.render(this.veil, camera);
     this.gl.clearDepth();
     this.gl.render(this.outside, rig.camera);
+    this.shadeNear.use();
     if (external) {
       this.gl.clearDepth();
       this.gl.render(this.near, rig.camera);
@@ -335,6 +350,34 @@ export class Renderer {
     }
     if (external && view.band && marks) this.gl.render(this.sights.scene, this.sights.camera);
     this.gl.render(this.band.scene, this.band.camera);
+    this.clock.end();
+  }
+
+  /** The level of detail that the pilot asked for. */
+  set graphics(g: Graphics) { if (this.pace.choose(g)) this.resize(); }
+
+  /** Work out the shade in corners, for the ship or cabin and for whatever else is close enough to see it on. */
+  private corners(external: boolean, camera: THREE.PerspectiveCamera): void {
+    const { quality } = this.pace, near = Math.min(this.nearest?.distance ?? Infinity, this.others.nearest, this.asteroids.nearest);
+    const strength = this.ready && !this.tunnel.covers ? Math.min(1, Math.max(0, 3 - near)) : 0;
+    this.shadeOutside.prepare(this.space, camera, quality, 0.0015, 0.03, strength);
+    this.shadeNear.prepare(this.near, this.rig.camera, quality, external ? 0.4 : 0.05, external ? 4 : 0.3);
+  }
+
+  /** Give the ship's double the same hull. */
+  private shadowOf(ship: ShipView): void {
+    const hull: number[] = [], at = new THREE.Vector3();
+    ship.group.updateMatrixWorld(true);
+    const back = ship.group.matrixWorld.clone().invert();
+    ship.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !o.castShadow) return;
+      const { index, attributes: { position } } = o.geometry as THREE.BufferGeometry, place = back.clone().multiply(o.matrixWorld);
+      for (let i = 0; i < (index?.count ?? position.count); i++) hull.push(...at.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(place));
+    });
+    this.double.geometry.dispose();
+    this.double.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(hull, 3));
+    this.double.castShadow = true;
+    this.double.frustumCulled = false;
   }
 
   /** Whether the pilot can see the radio in the cabin from here. */
@@ -357,13 +400,17 @@ export class Renderer {
     if (this.ship.id === id) return;
     this.ship.dispose();
     this.ship = new ShipView(id);
+    this.shadowOf(this.ship);
     this.near.add(this.ship.group);
     this.rig.fit(this.ship.plan.reach);
     this.cockpit.dress(id);
   }
 
   /** Draw calls and triangles of the last frame. */
-  get cost(): { calls: number; triangles: number } { const { calls, triangles } = this.gl.info.render; return { calls, triangles }; }
+  get cost() {
+    const { calls, triangles } = this.gl.info.render, { width, height } = this.gl.domElement;
+    return { calls, triangles, width, height, quality: this.pace.quality.name, gpu: this.clock.ms, card: this.clock.card };
+  }
 
   /** The part of a display under a point of the view, in pixels. */
   pick(x: number, y: number): Hit | null {
@@ -473,19 +520,24 @@ export class Renderer {
     this.sun.target.position.copy(external ? new THREE.Vector3() : this.cockpit.group.position);
     this.sun.position.set(toSun.x * 45, toSun.y * 45, toSun.z * 45).add(this.sun.target.position);
     // Shadows of the window frames need a finer grid than shadows of the whole ship.
-    const reach = external ? this.ship.plan.reach : 2.1, { camera } = this.sun.shadow;
-    if (camera.right !== reach) {
-      Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach });
-      camera.updateProjectionMatrix();
-      this.sun.shadow.normalBias = external ? 0.05 : 0.006;
-    }
+    frameShadow(this.sun, external ? this.ship.plan.reach : 2.1, 1, 90, external ? 0.05 : 0.006);
+    const disc = Math.min(0.035, Math.asin(Math.min(1, this.system.sun.radius / length(frame.shipPosition)))), { shadowTaps, blockerTaps } = this.pace.quality;
     this.sun.intensity = 4.6 * sunSeen;
     this.sun.color.set(0xfff1de).multiply(this.sky.starlight).multiply(this.air.sunlight);
     this.stationSun.color.copy(this.sun.color);
     const near = this.nearest;
-    this.stationSun.castShadow = !!near && near.distance < 12;
-    this.stationSun.target.position.copy(near && near.distance < 40 ? near.group.position : new THREE.Vector3());
+    // Its shadows are for the nearest station, or without one for the nearest ship.
+    const place = near && near.distance < 12 ? near : null, craft = place || this.others.nearest > 1.5 ? null : this.others.closest;
+    this.stationSun.castShadow = !!(place || craft);
+    this.stationSun.target.position.copy(craft ?? (near && near.distance < 40 ? near.group.position : new THREE.Vector3()));
     this.stationSun.position.set(toSun.x, toSun.y, toSun.z).multiplyScalar(0.7).add(this.stationSun.target.position);
+    frameShadow(this.stationSun, craft ? 0.04 : 0.42, craft ? 0.64 : 0.1, craft ? 0.76 : 1.4, craft ? 0.00006 : 0.0015);
+    for (const l of [this.sun, this.stationSun]) soften(l, disc, shadowTaps, blockerTaps);
+    const { x, y, z } = this.rig.camera.position;
+    // On the ground the shadow below the ship is drawn apart.
+    this.double.visible = place instanceof StationView && place.distance < 1.2;
+    this.double.position.set(-x * METRE, -y * METRE, -z * METRE);
+    this.double.quaternion.copy(this.ship.group.quaternion);
     this.stationSun.intensity = 3.4 * sunSeen;
     // Light reflected from the nearest body fills the ship's shaded side.
     let ref = this.system.get(state.ship.refId);
@@ -546,15 +598,15 @@ export class Renderer {
     }
     return least;
   }
+}
 
-  /** Trade resolution for frame rate when the GPU cannot keep up, and win it back later. */
-  private watchFrameTime(dt: number): void {
-    if (dt > 0.25) return; // the tab was hidden
-    if (dt > 1 / 45) { this.slow += dt; this.fast = 0; } else if (dt < 1 / 57) { this.fast += dt; this.slow = Math.max(0, this.slow - dt); }
-    if (this.slow > 1.5 && this.quality > 0.62) { this.quality = Math.max(0.62, this.quality - 0.15); this.slow = 0; this.resize(); }
-    if (this.slow > 5) { this.spent = true; this.slow = 0; }
-    if (this.fast > 20 && this.quality < 1) { this.quality = Math.min(1, this.quality + 0.15); this.fast = 0; this.resize(); }
-  }
+/** Fit a light's shadow map round something that is `reach` from its middle to its edge. */
+function frameShadow({ shadow }: THREE.DirectionalLight, reach: number, near: number, far: number, bias: number): void {
+  const { camera } = shadow;
+  if (camera.right === reach && camera.near === near) return;
+  Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach, near, far });
+  camera.updateProjectionMatrix();
+  shadow.normalBias = bias;
 }
 
 const nextFrame = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });

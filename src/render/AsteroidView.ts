@@ -3,6 +3,7 @@ import { AU } from '../sim/constants';
 import { CELL, REACH, ROCK_KINDS, type Rock, SPAN, TOUCH_SPEED, cellOf, density, inBelt, lump, rockTurn, rocksRound } from '../sim/Asteroids';
 import type { Vec3 } from '../sim/math';
 import { hash } from '../sim/random';
+import { shades, takesShade } from './ContactShade';
 import { NOISE } from './glsl';
 
 const COUNT = 5200;
@@ -32,6 +33,7 @@ function boulder(detail: number): THREE.BufferGeometry {
 function stone(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0.04 });
   m.onBeforeCompile = (s) => {
+    takesShade(s);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vStone;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vStone;
@@ -69,6 +71,8 @@ export class AsteroidView {
   private readonly close: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly dummy = new THREE.Object3D();
   private painted = '';
+  /** km to the surface of the nearest rock. */
+  nearest = Infinity;
 
   constructor() {
     const positions = new Float32Array(COUNT * 3), light = new Float32Array(COUNT);
@@ -114,12 +118,15 @@ export class AsteroidView {
     this.rocks.frustumCulled = false;
     this.close = new THREE.Mesh(boulder(36), stone());
     this.group.add(this.band, this.rocks, this.close);
+    shades(this.close);
+    shades(this.rocks);
   }
 
   /** `time` turns the rocks. Above a certain `speed` they keep out of the ship's way. */
   update(eye: Vec3, pixelRatio: number, time: number, speed: number, ceres: Vec3 | undefined): void {
     // Only the Sun has a belt worth the name.
     this.group.visible = !!ceres;
+    this.nearest = Infinity;
     if (!ceres) return;
     this.band.position.set(-eye.x, -eye.y, -eye.z);
     this.band.material.uniforms.uScale.value = pixelRatio;
@@ -129,6 +136,7 @@ export class AsteroidView {
     const { dummy } = this;
     let nearest: Rock | null = null, least = Infinity;
     for (const r of all) { const d = Math.hypot(r.at.x - eye.x, r.at.y - eye.y, r.at.z - eye.z) - r.size; if (d < least) { least = d; nearest = r; } }
+    this.nearest = least;
     const colors = this.painted !== cellOf(eye);
     // Ceres has swept its own neighbourhood clean.
     const swept = (r: Rock) => Math.max(0, Math.min(1, (Math.hypot(r.at.x - ceres.x, r.at.y - ceres.y, r.at.z - ceres.z) - 900) / 60));

@@ -8,6 +8,7 @@ import { swallow } from './ships/swallow';
 import { wayfarer } from './ships/wayfarer';
 import { type Finish, Surroundings, lit, weathered } from './weather';
 import { plating, wrapPanels } from './plating';
+import { shades } from './ContactShade';
 
 export const BLUEPRINTS: Record<string, Blueprint> = { wayfarer, swallow, pathfinder, packhorse, sentinel, atlas };
 
@@ -52,7 +53,7 @@ export class ShipView {
     this.radiators = own(new THREE.MeshStandardMaterial({ color: 0x3a434a, roughness: 0.5, metalness: 0.3, emissive: 0xc8481c, emissiveIntensity: 0, side: THREE.DoubleSide }));
     const add = (geometry: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = this.group) => {
       const mesh = new THREE.Mesh(wrapPanels(geometry), m);
-      mesh.castShadow = mesh.receiveShadow = !livery;
+      mesh.castShadow = mesh.receiveShadow = true;
       parent.add(mesh);
       return mesh;
     };
@@ -154,6 +155,7 @@ export class ShipView {
       this.gear.add(leg);
     }
     this.group.add(this.gear);
+    shades(this.group);
     this.engineLight.position.set(0, 1.5, plan.engines[0][2] + 3);
     if (!livery) this.group.add(this.engineLight);
 

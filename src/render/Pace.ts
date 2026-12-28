@@ -1,0 +1,63 @@
+/** How much work the picture may cost. `auto` starts at the top and steps down by itself. */
+export type Graphics = 'auto' | 'low' | 'medium' | 'high';
+export const GRAPHICS: readonly Graphics[] = ['auto', 'low', 'medium', 'high'];
+
+export interface Quality {
+  name: string;
+  /** Samples a pixel in a shadow's edge takes, and in looking for what casts it. Without the latter every edge is equally soft. */
+  shadowTaps: number; blockerTaps: number;
+  /** Directions and steps of the search for contact shade. None at all turns it off. */
+  slices: number; steps: number;
+  /** Most pixels drawn for one of the page's, on fine displays. */
+  pixels: number;
+}
+
+export const QUALITIES: readonly Quality[] = [
+  { name: 'Low', shadowTaps: 8, blockerTaps: 0, slices: 0, steps: 0, pixels: 1 },
+  { name: 'Medium', shadowTaps: 12, blockerTaps: 8, slices: 2, steps: 4, pixels: 1.5 },
+  { name: 'High', shadowTaps: 24, blockerTaps: 14, slices: 3, steps: 5, pixels: 2 },
+];
+
+const LEAST = 0.62, STEP = 0.15;
+
+/**
+ * Watches how long frames take. When the graphics card cannot keep up it first draws a little coarser, then
+ * simpler where it was left the choice, then coarser still, and gives up the glow last.
+ */
+export class Pace {
+  /** Resolution multiplier. */
+  scale = 1;
+  /** The glow was given up. */
+  spent = false;
+  private level = QUALITIES.length - 1;
+  private chosen: Graphics = 'auto';
+  private slow = 0;
+  private fast = 0;
+
+  get quality(): Quality { return QUALITIES[this.level]; }
+
+  /** True when that changes what is drawn. */
+  choose(graphics: Graphics): boolean {
+    if (graphics === this.chosen) return false;
+    this.chosen = graphics;
+    this.level = graphics === 'auto' ? QUALITIES.length - 1 : GRAPHICS.indexOf(graphics) - 1;
+    this.scale = 1;
+    this.spent = false;
+    this.slow = this.fast = 0;
+    return true;
+  }
+
+  /** Tell it how long the last frame took, in seconds. True when the size of the picture has to change. */
+  watch(dt: number): boolean {
+    if (dt > 0.25) return false; // the tab was hidden
+    if (dt > 1 / 45) { this.slow += dt; this.fast = 0; } else if (dt < 1 / 57) { this.fast += dt; this.slow = Math.max(0, this.slow - dt); }
+    if (this.slow > 1.5) {
+      const simpler = this.chosen === 'auto' && this.level > 0;
+      if (this.scale > LEAST && (this.scale > 0.8 || !simpler)) { this.scale = Math.max(LEAST, this.scale - STEP); this.slow = 0; return true; }
+      if (simpler) { this.level--; this.slow = 0; return true; }
+    }
+    if (this.slow > 5) { this.spent = true; this.slow = 0; }
+    if (this.fast > 20 && this.scale < 1) { this.scale = Math.min(1, this.scale + STEP); this.fast = 0; return true; }
+    return false;
+  }
+}

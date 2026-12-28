@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { takesShade } from './ContactShade';
 import { grain } from './grain';
 import type { Bounce } from './structures/Bounce';
 
@@ -79,6 +80,7 @@ export function weathered<M extends THREE.MeshStandardMaterial>(material: M, aro
     Object.assign(shader.uniforms, around.uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOwn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position;');
+    takesShade(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${HEAD}`)
       .replace('#include <map_fragment>', /* glsl */ `

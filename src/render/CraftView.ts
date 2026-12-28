@@ -21,6 +21,9 @@ export class CraftView {
   readonly group = new THREE.Group();
   /** How hard the pilot's own ship was just hit, 0 to 1. It dies away by itself. */
   jolt = 0;
+  /** km to the nearest other ship that is drawn as a model, and where it is from the viewer. */
+  nearest = Infinity;
+  closest: THREE.Vector3 | null = null;
   private readonly models = new Map<string, ShipView>();
   private readonly pods = new Map<string, THREE.Mesh>();
   private readonly lights = new Map<string, THREE.Sprite>();
@@ -47,6 +50,9 @@ export class CraftView {
     const all = fleet.all.map((c) => { const p = at(c.ship.position, c.ship.velocity); return { c, p, d: length(p) }; }).sort((a, b) => a.d - b.d);
     const sun = v3(frame.shipPosition).normalize().negate();
 
+    const first = all.find(({ c }) => c.kind !== 'pod');
+    this.nearest = first && first.d < MODEL ? first.d : Infinity;
+    this.closest = first ? v3(first.p) : null;
     const near = new Set(all.filter(({ c, d }) => c.kind !== 'pod' && d < MODEL).slice(0, MODELS).map(({ c }) => c.id));
     for (const [id, m] of this.models) if (!near.has(id)) { m.dispose(); this.models.delete(id); }
     const ids = new Set(all.map(({ c }) => c.id));

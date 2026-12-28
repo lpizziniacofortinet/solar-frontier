@@ -63,8 +63,8 @@ Engine.advance
 | --- | --- |
 | Frame rate | 60 fps at 1920×1080 on a mid-range desktop GPU |
 | Simulation | under 2 ms a frame at any time setting |
-| Draw calls | under 110 a frame in space, about 125 at a port and 140 beside a station, more with several ships close by |
-| Triangles | under 600,000 a frame in space, about 1.1 million low over the ground |
+| Draw calls | at Low under 110 a frame in space, about 125 at a port and 140 beside a station, more with several ships close by; at Medium and High up to 190 beside a station |
+| Triangles | in the cabin about 600,000 a frame at Low and 850,000 at Medium and High, as contact shade draws what is near once more; about a million beside an asteroid, and more low over the ground |
 | Texture memory | under 200 MB with the glow on at 1920×1080 |
 | Download | under 900 kB compressed, of which the 27 faces and the cover on the loading page are about 440 kB. They are the only pictures |
 
@@ -77,7 +77,9 @@ How the design serves them:
   canvas. The glow can be turned off in the settings, and then there is no extra pass at all.
 - Atmospheres are one shell each with eight samples.
 - The ship has a shadow map, and so does a station within 12 km. Eclipses, moon shadows and ring shadows are calculated.
-- If frames stay slow, the renderer lowers its resolution in steps to about 60%, which keeps the screens readable, and raises it again later.
+- `render/Pace.ts` holds the levels of detail (Low, Medium, High) and watches the frame rate. If frames stay slow it lowers the resolution a little, then, on Automatic, the level,
+  then the resolution to about 60%, which keeps the screens readable, and the glow last. It raises the resolution again later.
+- *Show frame rate and cost* in the settings puts the figures in a corner (`ui/FrameMeter.ts`), with the graphics card's own time where the browser tells it (`render/GpuClock.ts`).
 
 ## Cockpit
 
@@ -95,6 +97,17 @@ How the design serves them:
   a finer shadow map, so shadows of the window frames move over the console as the ship turns.
 - The outside view shows the same displays along its foot. Opening a page takes the pilot back to the seat.
 - `render/AsteroidView.ts` draws the belt as a band of points, and the rocks near the ship that `sim/Asteroids.ts` places there.
+
+## Light and shade
+
+- **Soft shadows** (`render/SoftShadow.ts`). A shadow is sharp where things touch and softens with distance, by the size of the Sun in the sky (PCSS). It takes the place of
+  Three.js's plainest kind of shadow by adding a function to its shader. Low leaves out the search for what casts the shadow, so all edges are equally soft.
+- **The second Sun** (`stationSun` in `Renderer.ts`) throws the shadows in space: on the nearest station, or without one on the nearest ship. The pilot's own ship is drawn later, in
+  metres, so an unseen double of it throws its shadow on the station.
+- **Contact shade** (`render/ContactShade.ts`). What stands close by is drawn once more at half size, as its distance and which way it faces. From that a second pass works out how much of
+  the sky each point sees (GTAO). Materials take it off the light that comes from all round, not off direct sunlight. It is worked out apart for space and for the ship or cabin, and not
+  at all for space when nothing is within 3 km. To let a new thing take part, call `shades()` on its group and `takesShade()` in its material.
+- Hulls have to be closed skins that face outwards, or they shade themselves. `Hull.build` sees to that.
 
 ## Worlds and surroundings
 

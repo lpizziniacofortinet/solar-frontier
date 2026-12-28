@@ -1,0 +1,72 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { GRAPHICS, Pace, QUALITIES } from '../src/render/Pace';
+import { BLUEPRINTS } from '../src/render/ShipView';
+import { Hull, section } from '../src/render/ships/kit';
+import { soften, softness } from '../src/render/SoftShadow';
+
+/** Feed it frames of a length for some seconds. */
+const run = (pace: Pace, dt: number, seconds: number) => { for (let t = 0; t < seconds; t += dt) pace.watch(dt); };
+
+describe('graphics that follow the frame rate', () => {
+  it('leaves everything on while frames come fast enough', () => {
+    const pace = new Pace();
+    run(pace, 1 / 60, 60);
+    expect([pace.quality.name, pace.scale, pace.spent]).toEqual(['High', 1, false]);
+  });
+
+  it('steps down through the levels before it draws very coarsely, and gives up the glow last', () => {
+    const pace = new Pace(), seen: string[] = [];
+    for (let i = 0; i < 40 && !pace.spent; i++) { run(pace, 1 / 30, 0.5); seen.push(pace.quality.name); if (pace.scale < 0.69) expect(pace.quality.name).toBe('Low'); }
+    expect([...new Set(seen)]).toEqual(['High', 'Medium', 'Low']);
+    expect(pace.spent).toBe(true);
+  });
+
+  it('keeps to a level that the pilot chose', () => {
+    const pace = new Pace();
+    expect(pace.choose('medium')).toBe(true);
+    expect(pace.choose('medium')).toBe(false);
+    run(pace, 1 / 30, 20);
+    expect(pace.quality.name).toBe('Medium');
+    expect(pace.scale).toBeCloseTo(0.62);
+  });
+
+  it('starts over when another level is chosen, and ignores the time a hidden tab was away', () => {
+    const pace = new Pace();
+    run(pace, 1 / 30, 30);
+    pace.choose('high');
+    expect([pace.quality.name, pace.scale, pace.spent]).toEqual(['High', 1, false]);
+    expect(pace.watch(4)).toBe(false);
+    expect(GRAPHICS.length).toBe(QUALITIES.length + 1);
+  });
+});
+
+describe('soft shadows', () => {
+  it('carry the samples and the widening in one number', () => {
+    const n = softness(0.03, 90, 42, 24, 14);
+    expect(Math.floor(n)).toBe(1424);
+    expect(n % 1).toBeCloseTo((90 * Math.tan(0.03)) / 42, 3);
+    expect(softness(1.5, 90, 1, 8, 0) % 1).toBeLessThan(1);
+  });
+  it('soften more under a larger Sun', () => {
+    const light = new THREE.DirectionalLight(), at = (angle: number) => { soften(light, angle, 12, 8); return light.shadow.radius % 1; };
+    expect(at(0.03)).toBeGreaterThan(at(0.005));
+  });
+});
+
+/** Six times the volume inside a closed skin: positive when its triangles face outwards. */
+function volume(g: THREE.BufferGeometry): number {
+  const p = g.attributes.position, [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+  let sum = 0;
+  for (let i = 0; i < p.count; i += 3) sum += a.fromBufferAttribute(p, i).dot(b.fromBufferAttribute(p, i + 1).cross(c.fromBufferAttribute(p, i + 2)));
+  return sum;
+}
+
+describe('ship hulls', () => {
+  it('face outwards whichever way round their sections run', () => {
+    const rings = [section(1, 1, -2), section(1, 1, 2)];
+    expect(volume(new Hull().loft(rings).build())).toBeGreaterThan(0);
+    expect(volume(new Hull().loft(rings.map((r) => [...r].reverse())).build())).toBeGreaterThan(0);
+    expect(Object.keys(BLUEPRINTS).length).toBe(6);
+  });
+});

@@ -27,6 +27,13 @@ export class Hull {
     return this;
   }
   build(): THREE.BufferGeometry {
+    // Sections may be listed either way round. Shadows need to know which side is out, so turn a skin that is inside out.
+    const { points: p } = this;
+    let volume = 0;
+    for (let i = 0; i < p.length; i += 9) {
+      volume += p[i] * (p[i + 4] * p[i + 8] - p[i + 5] * p[i + 7]) + p[i + 1] * (p[i + 5] * p[i + 6] - p[i + 3] * p[i + 8]) + p[i + 2] * (p[i + 3] * p[i + 7] - p[i + 4] * p[i + 6]);
+    }
+    if (volume < 0) for (let i = 0; i < p.length; i += 9) for (let k = 3; k < 6; k++) [p[i + k], p[i + k + 3]] = [p[i + k + 3], p[i + k]];
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.points, 3));
     g.computeVertexNormals();

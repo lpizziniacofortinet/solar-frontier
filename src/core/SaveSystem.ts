@@ -1,4 +1,5 @@
 import { type PadSettings, padSettings } from '../ui/Gamepad';
+import { GRAPHICS, type Graphics } from '../render/Pace';
 import { careerFrom } from '../sim/Career';
 import { type GameState, createState } from './GameState';
 import { LONGEST, checkState } from './SaveCheck';
@@ -22,6 +23,9 @@ export interface Settings {
   mouseSteers: boolean;
   /** Glow round bright things, and softer highlights. */
   effects: boolean;
+  graphics: Graphics;
+  /** Frame rate and cost, in a corner. */
+  meter: boolean;
   /** Pirates and distress calls on the way. */
   pirates: boolean;
   /** People on the radio. */
@@ -36,7 +40,7 @@ export interface Settings {
 }
 
 const defaults = (): Settings =>
-  ({ sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true, pirates: true, radio: true,
+  ({ sideKeys: 'yaw', invertY: false, sensitivity: 1, labels: true, orbits: true, view: 'cockpit', mouseSteers: false, effects: true, graphics: 'auto', meter: false, pirates: true, radio: true,
     sound: true, volume: 0.6, music: true, pad: padSettings(null) });
 
 export const serialize = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, state });
@@ -76,7 +80,7 @@ export const saveSettings = (s: Settings): boolean => write(SETTINGS_KEY, JSON.s
 export function loadSettings(): Settings {
   try {
     const saved = { ...defaults(), ...JSON.parse(read(SETTINGS_KEY) ?? '{}') };
-    return { ...saved, volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : 0.6, pad: padSettings(saved.pad) };
+    return { ...saved, graphics: GRAPHICS.includes(saved.graphics) ? saved.graphics : 'auto', volume: Number.isFinite(saved.volume) ? Math.min(1, Math.max(0, saved.volume)) : 0.6, pad: padSettings(saved.pad) };
   } catch {
     return defaults();
   }

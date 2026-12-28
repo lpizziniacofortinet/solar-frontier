@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { takesShade } from '../render/ContactShade';
 import { FONT } from './CockpitScreens';
 import { INK, LOOK } from './config';
 
@@ -253,6 +254,7 @@ export class CockpitMaterials {
   private lit(material: THREE.MeshStandardMaterial, chips: number): THREE.MeshStandardMaterial {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.light);
+      takesShade(shader);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float shade; attribute vec4 outlook; varying float vShade; varying vec4 vOutlook; varying vec3 vCabin;`)

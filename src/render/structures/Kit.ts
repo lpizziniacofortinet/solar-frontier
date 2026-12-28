@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plated, wrapPanels } from '../plating';
+import { shades } from '../ContactShade';
 import { type Finish, type Surroundings, lit, weathered } from '../weather';
 
 /** The finishes a structure is made of. Each becomes one mesh. */
@@ -222,5 +223,6 @@ export function furnish(group: THREE.Group, geometry: Geometry, materials: Recor
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = !(material instanceof THREE.MeshBasicMaterial);
     group.add(mesh);
+    shades(mesh);
   }
 }

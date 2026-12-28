@@ -15,6 +15,7 @@ import { CockpitHUD } from '../cockpit/CockpitHUD';
 import { PAGES, type PageName } from '../cockpit/ConsolePages';
 import { el } from '../ui/format';
 import type { Press } from '../ui/Gamepad';
+import { FrameMeter } from '../ui/FrameMeter';
 import { Input } from '../ui/Input';
 import { Menu } from '../ui/Menu';
 
@@ -47,6 +48,7 @@ export class Engine {
   private pointer = { x: -1, y: -1 };
   private wasDocked: string | null = null;
   private readonly menu: Menu;
+  private readonly meter: FrameMeter;
   private panel: Panel = 'menu';
   private started = false;
   private mapSeen = false;
@@ -79,6 +81,7 @@ export class Engine {
       map: renderer.map, close: () => this.open('none'), go: (page) => { if (this.hud.console.page !== page) this.openPage(page); },
       launch: () => { sim.dockOrLaunch(); this.open('none'); },
     }, spoken, renderer.cockpit.radio);
+    this.meter = new FrameMeter(ui);
     if (!hasSave) sim.radio.welcome();
     if (sim.state.guide.sold && sim.state.guide.upgraded) this.hud.hideGuide();
     this.menu = new Menu(ui, this.settings, hasSave, {
@@ -163,11 +166,13 @@ export class Engine {
     const { stick, steering, locked } = this.input;
     this.hud.update(snapshot, dt, { consoleOpen: inConsole, steering: steering || locked, external: rig.mode === 'external' });
     renderer.effects = this.settings.effects;
+    renderer.graphics = this.settings.graphics;
     renderer.draw(sim.state, sim.air, { approach: sim.approach, rock: sim.state.rock ? sim.miner.fix : null, fleet: sim.fleet, drive: sim.drive }, snapshot, seconds, dt, {
       labels: this.settings.labels, stick: steering || stick.x || stick.y ? stick : null,
       map: onMap, route: onMap ? route(sim.state, sim.system, snapshot.eph) : [],
       band: this.panel === 'none', menu: this.panel === 'menu', radio: !!sim.radio.now, aiming: locked && rig.mode === 'cockpit', over: !!this.over,
     });
+    this.meter.update(this.settings.meter, elapsed, () => renderer.cost);
     this.point();
   }
 
