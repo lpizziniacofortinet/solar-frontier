@@ -22,14 +22,16 @@ export interface Quality {
   cast: number;
   /** Steps towards the Sun in working out its shafts of light. None at all leaves them out, and the dust in the cabin's sunbeams too. */
   shafts: number;
+  /** Steps along a ray from a glossy surface to what it mirrors. None at all leaves only the sky and the nearest world in it. */
+  rays: number;
   /** Most pixels drawn for one of the page's, on fine displays. */
   pixels: number;
 }
 
 export const QUALITIES: readonly Quality[] = [
-  { name: 'Low', shadowTaps: 8, blockerTaps: 0, slices: 0, steps: 0, relief: 32, wear: false, sparks: 0.35, clouds: 0, horizon: 0, cast: 0, shafts: 0, pixels: 1 },
-  { name: 'Medium', shadowTaps: 12, blockerTaps: 8, slices: 2, steps: 4, relief: 48, wear: true, sparks: 0.65, clouds: 1, horizon: 384, cast: 6, shafts: 14, pixels: 1.5 },
-  { name: 'High', shadowTaps: 24, blockerTaps: 14, slices: 3, steps: 5, relief: 68, wear: true, sparks: 1, clouds: 2, horizon: 768, cast: 12, shafts: 28, pixels: 2 },
+  { name: 'Low', shadowTaps: 8, blockerTaps: 0, slices: 0, steps: 0, relief: 32, wear: false, sparks: 0.35, clouds: 0, horizon: 0, cast: 0, shafts: 0, rays: 0, pixels: 1 },
+  { name: 'Medium', shadowTaps: 12, blockerTaps: 8, slices: 2, steps: 3, relief: 48, wear: true, sparks: 0.65, clouds: 1, horizon: 384, cast: 6, shafts: 14, rays: 8, pixels: 1.5 },
+  { name: 'High', shadowTaps: 24, blockerTaps: 14, slices: 2, steps: 5, relief: 68, wear: true, sparks: 1, clouds: 2, horizon: 768, cast: 12, shafts: 28, rays: 14, pixels: 2 },
 ];
 
 const LEAST = 0.62, STEP = 0.15;

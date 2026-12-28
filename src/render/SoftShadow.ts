@@ -44,7 +44,9 @@ const SOFT = /* glsl */ `
         float d = textureLod(map, at.xy + off, 0.0).r;
         if (d < at.z + dot(slope, off)) { sum += d; found += 1.0; }
       }
+      // Open all round, or shut all round: only the edge between the two needs the finer look.
       if (found == 0.0) return 1.0;
+      if (int(found) == search) return 1.0 - intensity;
       wide = clamp((at.z - sum / found) * widen, texel, 0.03);
     }
     float lit = 0.0;
@@ -66,7 +68,12 @@ const SOFT = /* glsl */ `
 export function softShadows(gl: THREE.WebGLRenderer): void {
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = THREE.BasicShadowMap;
-  if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes('softShadow')) THREE.ShaderChunk.shadowmap_pars_fragment += SOFT;
+  if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes('softShadow')) {
+    THREE.ShaderChunk.shadowmap_pars_fragment += SOFT;
+    // What faces away from the light is dark by itself, so there is no need to look for what stands in the way.
+    THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin
+      .replaceAll('( directLight.visible && receiveShadow )', '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 )');
+  }
 }
 
 /** The two numbers in one, for a shadow map that is `deep` from front to back and `across` from side to side. */

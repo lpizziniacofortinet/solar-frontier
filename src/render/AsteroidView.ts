@@ -7,6 +7,7 @@ import { SHAPES, reach, rockShape, unstretch } from '../sim/RockShape';
 import { boulder } from './RockView';
 import { shades, takesShade } from './ContactShade';
 import { NOISE } from './glsl';
+import { grain } from './grain';
 
 const COUNT = 5200;
 const THICK = 0.16 * AU;
@@ -51,49 +52,65 @@ export function* carve(shape: number, n: number): Generator<void, THREE.BufferGe
 
 const whole = (shape: number, n: number): THREE.BufferGeometry => { const work = carve(shape, n); for (;;) { const step = work.next(); if (step.done) return step.value; } };
 
-/** Stone with pits and grit at every size, worked out from the place on the rock. */
+/**
+ * Stone with pits and grit at every size, worked out from the place on the rock. Every part of the relief gives its own
+ * slope, so one reading a pixel is enough, and parts finer than the pixels are left out.
+ */
 function stone(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.96, metalness: 0.04 });
   m.onBeforeCompile = (s) => {
     takesShade(s);
+    s.uniforms.uGrain = { value: grain() };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float tone; varying vec3 vStone; varying float vTone;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvStone = position; vTone = tone;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vStone; varying float vTone;
+      varying vec3 vStone; varying float vTone; uniform mediump sampler3D uGrain;
       ${NOISE}
-      float pits(vec3 p) {
-        ivec3 c = ivec3(floor(p)); float low = 0.0;
-        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
-          vec3 h = hash3(c + ivec3(x, y, z)); float r = 0.18 + 0.42 * h.x * h.x, d = length(p - vec3(c + ivec3(x, y, z)) - h) / r;
-          low += r * ((d < 1.0 ? d * d - 1.0 : 0.0) + 0.35 * exp(-pow((d - 1.0) * 4.0, 2.0)));
+      /** Slope of the shared noise at a scale: 16 undoes how the texture packs it. */
+      vec3 swell(vec3 p, float scale) { return (texture(uGrain, p * scale).rgb - 0.5) * 16.0 * scale; }
+      /** Slope of pits with raised rims. None reaches further than 0.65 from its middle, so eight cells hold all that matter. */
+      vec3 pits(vec3 p) {
+        vec3 c = floor(p - 0.5), slope = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+          vec3 cell = c + vec3(i & 1, (i >> 1) & 1, i >> 2), h = hash3(ivec3(cell));
+          float r = 0.16 + 0.34 * h.x * h.x; vec3 v = p - cell - 0.5 - (h - 0.5) * 0.7;
+          float l = max(length(v), 1e-4), d = l / r;
+          if (d < 1.3) slope += v / l * (d < 1.0 ? 2.0 * d : -2.6 * (1.3 - d) / 0.3);
         }
-        return low;
+        return slope;
       }
       /** Smaller and smaller pits, one to a cell at most, as far down as the pixels show them. */
-      float specks(vec3 p, float pixel) {
-        float sum = 0.0, scale = 41.0;
+      vec3 specks(vec3 p, float pixel) {
+        vec3 slope = vec3(0.0); float scale = 41.0; mat3 turned = mat3(1.0);
         for (int i = 0; i < 7; i++) {
           float seen = smoothstep(4.0, 9.0, 1.0 / (scale * pixel));
           if (seen <= 0.0) break;
-          vec3 q = p * scale, c = floor(q), h = hash3(ivec3(c)); float r = 0.12 + 0.26 * h.x * h.y, d = length(q - c - mix(vec3(r * 1.3), vec3(1.0 - r * 1.3), h)) / r;
-          sum += seen * (r / scale) * (d < 1.0 ? d * d - 1.0 + 0.3 * d * d * d : 0.3 * max(0.0, 1.0 - (d - 1.0) * 3.3));
-          p = TURN * p + 0.37; scale *= 2.1;
+          vec3 q = p * scale, c = floor(q), h = hash3(ivec3(c)); float r = 0.12 + 0.26 * h.x * h.y;
+          vec3 v = q - c - mix(vec3(r * 1.3), vec3(1.0 - r * 1.3), h); float l = max(length(v), 1e-4), d = l / r;
+          if (d < 1.3) slope += seen * (d < 1.0 ? 2.0 * d + 0.9 * d * d : -0.99) * (v / l) * turned;
+          p = TURN * p + 0.37; turned = TURN * turned; scale *= 2.1;
         }
-        return sum;
+        return slope;
       }
       // The large craters are in the shape itself.
-      float relief(vec3 p, float pixel) { return specks(p, pixel) * 0.8 + (pixel < 0.0006 ? fbm(p * 900.0, 3) * 0.0011 : 0.0) + pits(p * 6.0) * 0.035 + pits(p * 17.0 + 4.0) * 0.012 + fbm(p * 5.0, 8) * 0.075; }`)
+      vec3 relief(vec3 p, float pixel) {
+        vec3 slope = swell(p, 0.625) * 0.11 + swell(TURN * p + 0.3, 5.0) * TURN * 0.015 + swell(p + 0.6, 27.0) * 0.0085;
+        slope += specks(p, pixel) * 0.8;
+        if (pixel < 0.06) slope += pits(p * 6.0) * 0.21 * smoothstep(0.06, 0.03, pixel);
+        if (pixel < 0.02) slope += pits(p * 17.0 + 4.0) * 0.20 * smoothstep(0.02, 0.01, pixel);
+        return slope;
+      }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float grit = fbm(vStone * 9.0 + 3.0, 5), stain = fbm(vStone * 1.7 + 9.0, 3);
+      float grit = 0.5 + (texture(uGrain, vStone * 1.125 + 0.4).a - 0.5) * 0.62 + (texture(uGrain, vStone * 9.3 + 0.1).a - 0.5) * 0.13, stain = 0.5 + (texture(uGrain, vStone * 0.21 + 0.7).a - 0.5) * 0.62;
       // Fine dust gathers in the craters, and rims are bare.
       diffuseColor.rgb *= (0.36 + 0.60 * grit) * (0.68 + 0.64 * stain) * (1.0 + 0.30 * vTone);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(1.06, 1.0, 0.92), 0.5 * smoothstep(0.1, -0.7, vTone));`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
-        vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
-        float pixel = max(length(dFdx(vStone)), length(dFdy(vStone)));
-        float h0 = relief(vStone, pixel), hx = relief(vStone + dFdx(vStone), pixel) - h0, hy = relief(vStone + dFdy(vStone), pixel) - h0;
-        float det = dot(sx, r1), scale = length(sx) / max(length(dFdx(vStone)), 1e-7);
-        vec3 grad = sign(det) * (hx * r1 + hy * r2) * scale * smoothstep(0.03, 0.22, dot(normal, normalize(vViewPosition)));
+        vec3 sx = dFdx(vViewPosition), sy = dFdy(vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx), px = dFdx(vStone), py = dFdy(vStone);
+        float along = length(px);
+        vec3 slope = relief(vStone, max(along, length(py)));
+        float det = dot(sx, r1), scale = length(sx) / max(along, 1e-7);
+        vec3 grad = sign(det) * (dot(slope, px) * r1 + dot(slope, py) * r2) * scale * smoothstep(0.03, 0.22, dot(normal, normalize(vViewPosition)));
         normal = normalize(abs(det) * normal - grad);
       }`);
   };

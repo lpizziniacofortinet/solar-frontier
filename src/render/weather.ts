@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { takesShade } from './ContactShade';
 import { cutsOut } from './cutouts';
 import { grain } from './grain';
+import { takesReflections } from './Reflections';
 import type { Bounce } from './structures/Bounce';
 
 /** Whether surfaces show their finest wear. Low leaves it out. */
@@ -82,7 +83,7 @@ const HEAD = /* glsl */ `
   uniform float uLamps, uFine; uniform vec4 uBurn; float metal, chip; vec3 ember;
   /** The colour of something that glows with heat, from dull red to nearly white. */
   vec3 heatGlow(float t) { return vec3(1.0, 0.09, 0.012) * smoothstep(0.0, 0.5, t) * 0.8 + vec3(1.2, 0.55, 0.12) * smoothstep(0.35, 0.9, t) + vec3(1.0, 1.1, 0.9) * smoothstep(0.8, 1.3, t); }
-  uniform vec4 uWorldAt, uSoil; uniform vec2 uBounceSeen;
+  uniform vec4 uWorldAt, uSoil; uniform vec2 uBounceSeen; uniform mat3 normalMatrix;
   vec3 ownNormal; float grime, closed, sheen; vec3 spill;
   /** What a mirror would show in a direction: the lit world, the air above the ground, or empty space. */
   vec3 around(vec3 d, float blur) {
@@ -169,13 +170,16 @@ const FOLDS = '(floor(texture(uGrain, vOwn * 0.55).rgb * 6.0) / 6.0 - 0.42) * 1.
  */
 export function weathered<M extends THREE.MeshStandardMaterial>(material: M, around: Surroundings, finish: Finish = {}): M {
   const { grime = 0.6, rough = 0, mirror = 0, dusty = true, chips = 0, tiles = false, foil = false, burns = false, bell, pipes, grown = false } = finish;
-  material.customProgramCacheKey = () => `weathered ${grime} ${rough} ${mirror} ${dusty} ${!!material.alphaMap} ${chips} ${tiles} ${foil} ${burns} ${!!bell} ${!!pipes} ${grown}`;
+  // Paint scatters what it reflects until nothing is left to see in it, and it covers most of what there is.
+  const gleams = material.roughness < 0.5 && !material.alphaMap && !grown;
+  material.customProgramCacheKey = () => `weathered ${gleams} ${grime} ${rough} ${mirror} ${dusty} ${!!material.alphaMap} ${chips} ${tiles} ${foil} ${burns} ${!!bell} ${!!pipes} ${grown}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, around.uniforms);
     if (bell ?? pipes) shader.uniforms.uHot = bell ?? pipes!;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vOwn;${bell ? ' attribute float along; varying float vAlong;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOwn = position;${bell ? ' vAlong = along;' : ''}`);
     takesShade(shader);
+    if (gleams) takesReflections(shader);
     if (material.alphaMap) cutsOut(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${HEAD}\n${bell ? 'varying float vAlong;' : ''} ${bell ?? pipes ? 'uniform float uHot;' : ''}`)
@@ -243,12 +247,20 @@ export function weathered<M extends THREE.MeshStandardMaterial>(material: M, aro
         float facing = clamp(dot(ownNormal, uWorldAt.xyz) * 0.6 + 0.4 * uWorldAt.w, 0.0, 1.0);
         reflectedLight.indirectDiffuse += diffuseColor.rgb * (uWorldLight * facing * uWorldAt.w * uWorldAt.w * 0.55 * open + spill * 1.7);
         // Each plate is a little out of true, so that a wall never mirrors as one sheet.
-        vec3 bent = normalize(ownNormal + (texture(uGrain, vOwn * 0.021).rgb - 0.5) * 0.10 + (sheen - 0.75) * 0.05);
+        vec3 bent = normalize(ownNormal + (texture(uGrain, vOwn * 0.021).rgb - 0.5) * ${mirror >= 0.08 ? '0.025' : '0.10 + (sheen - 0.75) * 0.05'});
         vec3 toEye = normalize(uEye - vOwn);
         float grazing = pow(1.0 - clamp(dot(bent, toEye), 0.0, 1.0), 5.0), gloss = 1.0 - roughnessFactor;
         vec3 base = mix(vec3(0.04), diffuseColor.rgb, metalnessFactor) + ${mirror.toFixed(3)};
         vec3 mirrored = around(reflect(-toEye, bent), 0.06 + 0.7 * roughnessFactor);
-        reflectedLight.indirectSpecular += mirrored * (base + (1.0 - base) * grazing * gloss) * (0.35 + 0.65 * gloss) * open + spill * base * gloss;`);
+        vec3 share = (base + (1.0 - base) * grazing * gloss) * (0.35 + 0.65 * gloss);
+        ${gleams ? `float worth = uShadeSeen * smoothstep(0.03, 0.055, max(share.r, max(share.g, share.b)));
+        if (uRays > 0 && worth > 0.0) {
+          vec3 lean = normalMatrix * (bent - ownNormal), from = -vViewPosition, facing = normalize(normal + lean * length(bent - ownNormal) / max(length(lean), 1e-9));
+          vec4 seen = glimpse(from + normal * vViewPosition.z * 0.002, reflect(normalize(from), facing), roughnessFactor);
+          reflectedLight.indirectSpecular += seen.rgb * share * seen.a * worth;
+          mirrored *= 1.0 - seen.a * worth;
+        }` : ''}
+        reflectedLight.indirectSpecular += mirrored * share * open + spill * base * gloss;`);
   };
   return material;
 }
@@ -256,6 +268,7 @@ export function weathered<M extends THREE.MeshStandardMaterial>(material: M, aro
 /** Lamps and windows: brighter than white, each a little different, so that they glow. */
 export function lit(color: number, power: number, varied = false): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) });
+  material.userData.solid = true;
   if (varied) {
     material.customProgramCacheKey = () => 'varied';
     material.onBeforeCompile = (shader) => {

@@ -30,6 +30,9 @@ export class Glow {
   private up: THREE.WebGLRenderTarget[] = [];
   /** Two pictures at a quarter of the size, made when there are shafts to draw for the first time. */
   private rays: THREE.WebGLRenderTarget[] = [];
+  /** The last finished picture at half the size, smaller and smaller, for whatever mirrors it. */
+  private last: THREE.WebGLRenderTarget | null = null;
+  private kept = false;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -43,6 +46,7 @@ export class Glow {
       sum += c * k; all += 1.0;
     }
     gl_FragColor = vec4(sum / all, 1.0);`);
+  private readonly copy = this.pass('gl_FragColor = vec4(min(texture2D(uFrom, vUv).rgb, 8.0), 1.0);');
   private readonly shrink = this.pass(`
     vec3 c = texture2D(uFrom, vUv).rgb * 4.0;
     for (int i = 0; i < 4; i++) c += texture2D(uFrom, vUv + (vec2(i & 1, i >> 1) * 2.0 - 1.0) * uStep).rgb;
@@ -116,8 +120,9 @@ export class Glow {
 
   private free(): void {
     this.target?.depthTexture?.dispose();
-    for (const t of [this.target, ...this.down, ...this.up, ...this.rays]) t?.dispose();
-    this.target = null;
+    for (const t of [this.target, ...this.down, ...this.up, ...this.rays, this.last]) t?.dispose();
+    this.target = this.last = null;
+    this.kept = false;
     this.down = [];
     this.up = [];
     this.rays = [];
@@ -149,9 +154,10 @@ export class Glow {
     this.gl.render(this.scene, this.camera);
   }
 
-  /** Send what is drawn next to the picture. */
-  begin(): void {
-    this.gl.setRenderTarget(this.fit());
+  /** Send what is drawn next to the picture. Its depth is worked out for reading only if `look` will ask for it. */
+  begin(looks = true): void {
+    this.fit().resolveDepthBuffer = looks;
+    this.gl.setRenderTarget(this.target);
     this.gl.clear();
   }
 
@@ -162,8 +168,12 @@ export class Glow {
     open.uniforms.uBeam.value.set(x, y, wide, depth);
     open.uniforms.uTint.value.copy(tint);
     this.run(open, target!, this.rays[0], target!.depthTexture);
+    target!.resolveDepthBuffer = false;
     this.gl.setRenderTarget(target);
   }
+
+  /** The last frame, for reflections. */
+  get before(): THREE.Texture | null { return this.kept ? this.last!.texture : null; }
 
   /** What `look` found, open where alpha is 1. */
   get past(): THREE.Texture | null { return this.rays[0]?.texture ?? null; }
@@ -180,9 +190,14 @@ export class Glow {
     finish.uniforms.uBeam.value.set(x, y, 0, strength);
   }
 
-  /** Add the glow, and the shafts of light if there are any, and put the picture on the screen. */
-  end(beam: Beam | null = null): void {
-    const { down, up } = this;
+  /** Add the glow, and the shafts of light if there are any, and put the picture on the screen. `keep` it for the next frame's reflections. */
+  end(beam: Beam | null = null, keep = false): void {
+    const { down, up, target } = this;
+    if (keep) {
+      this.last ??= new THREE.WebGLRenderTarget(down[0].width, down[0].height, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+      this.run(this.copy, target!, this.last);
+    }
+    this.kept = keep;
     if (beam && beam.strength > 0.01) this.shafts(beam);
     else this.finish.uniforms.uBeam.value.w = 0;
     this.run(this.bright, this.target!, down[0]);

@@ -107,6 +107,12 @@ How the design serves them:
 - **Contact shade** (`render/ContactShade.ts`). What stands close by is drawn once more at half size, as its distance and which way it faces. From that a second pass works out how much of
   the sky each point sees (GTAO). Materials take it off the light that comes from all round, not off direct sunlight. It is worked out apart for space and for the ship or cabin, and not
   at all for space when nothing is within 3 km. To let a new thing take part, call `shades()` on its group and `takesShade()` in its material.
+- **What is hidden is skipped.** Depth is kept on a logarithmic scale, which stops the graphics card from leaving hidden points out by itself. Materials with `takesShade` read
+  the same half-size picture and give up at once where something solid stands before them, or where the cabin covers them (`COVER`). Shadows are not looked for on faces that
+  are turned away from the light, and the many samples are taken only on a shadow's edge.
+- **Reflections** (`render/Reflections.ts`). Glossy finishes follow a ray over that picture of depths, in up to `rays` steps, and take the colour from the last frame (SSR). The depths of
+  the other scene are read too, so a docking deck mirrors the ship above it. A ray that finds nothing falls back on `around` in `weather.ts`, the sky and the nearest world. Paint
+  is left out, as it would cost the most and show the least, and so is the cabin. Low has none.
 - Hulls have to be closed skins that face outwards, or they shade themselves. `Hull.build` sees to that.
 
 ## Surfaces and heat
@@ -152,7 +158,7 @@ How the design serves them:
 
 - **Asteroids** come in eight shapes (`sim/RockShape.ts`): a height over every direction, with craters, that the rules and the picture both use. Each rock stretches its shape a little its
   own way. Far rocks have 300 triangles, those in the middle distance 2,400, and only the nearest is cut finely, a few milliseconds a frame (`relief` in `Pace.ts` says how finely). Pits
-  too small for that are drawn by the shader, down to the size of a few pixels. No shape may reach beyond `FURTHEST`, as ships look out for rocks only that far.
+  too small for that are drawn by the shader, down to the size of a few pixels: each part of the relief gives its own slope, so a pixel works it out once. No shape may reach beyond `FURTHEST`, as ships look out for rocks only that far.
 - **Boulders** (`Litter` in `render/AsteroidView.ts`) lie on the nearest rock within a kilometre of the ship. They are all lower than the 20 m at which the ship is held off the ground.
 - **Wrecks** (`render/WreckView.ts`) are the hull of a real ship, cut and bitten, a few milliseconds a frame. They stand for ships just shot down (`hulks` in `FleetDesk`, gone after two
   minutes and not saved), for the wrecks of rescue jobs, and for old ones beside one asteroid in fourteen. Nothing collides with them.

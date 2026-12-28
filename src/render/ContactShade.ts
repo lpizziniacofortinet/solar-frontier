@@ -4,9 +4,9 @@ import type { Quality } from './Pace';
 /** Solid things near the viewer are on this layer as well, and only they are searched. */
 const SOLID = 1;
 
-/** Let what stands in a group shade its corners. Glass, light and flames are left out, and so are gratings, whose holes the search does not know. */
+/** Let what stands in a group shade its corners. Glass and flames are left out, and so are gratings, whose holes the search does not know. Lamps marked as solid count, or nothing could mirror them. */
 export function shades(group: THREE.Object3D): void {
-  group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && !o.material.transparent && !o.material.alphaMap) o.layers.enable(SOLID); });
+  group.traverse((o) => { if (o instanceof THREE.Mesh && (o.material instanceof THREE.MeshStandardMaterial ? !o.material.transparent && !o.material.alphaMap : (o.material as THREE.Material).userData.solid)) o.layers.enable(SOLID); });
 }
 
 /** What the materials read. Space and the ship are drawn one after the other, and each time these are set anew. */
@@ -33,7 +33,19 @@ export function takesShade(shader: { uniforms: Record<string, THREE.IUniform>; f
           sum += s.r * w; all += w;
         }
         return mix(1.0, (sum + 1e-4) / all, uShadeSeen);
+      }
+      /** Whether something solid stands well before this point, all round it. A depth on a logarithmic scale keeps the card from leaving such points out by itself. */
+      bool hidden(float depth) {
+        if (uShadeSeen <= 0.0) return false;
+        ivec2 at = ivec2(gl_FragCoord.xy) / 2, most = textureSize(uShade, 0) - 1; float limit = depth * 0.985;
+        if (texelFetch(uShade, min(at, most), 0).g < 0.0) return true;
+        for (int i = 0; i < 9; i++) {
+          float d = texelFetch(uShade, clamp(at + ivec2(i % 3, i / 3) - 1, ivec2(0), most), 0).g;
+          if (d <= 0.0 || d > limit) return false;
+        }
+        return true;
       }`)
+    .replace('void main() {', 'void main() {\n  if (hidden(vViewPosition.z)) discard;')
     .replace('#include <aomap_fragment>', /* glsl */ `#include <aomap_fragment>
       {
         float shade = contactShade(vViewPosition.z);
@@ -83,7 +95,7 @@ const SEARCH = /* glsl */ `
   vec3 place(vec2 uv, float depth) { return vec3((uv * 2.0 - 1.0) * uLens * depth, -depth); }
   void main() {
     vec4 here = texture2D(uFrom, vUv);
-    if (here.a <= 0.0) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }
+    if (here.a <= 0.0) { gl_FragColor = vec4(1.0, here.a, 0.0, 1.0); return; }
     vec2 size = vec2(textureSize(uFrom, 0));
     vec3 n = here.xyz, p = place(vUv, here.a), v = normalize(-p);
     // Start a hair above the surface.
@@ -119,6 +131,15 @@ const SEARCH = /* glsl */ `
     gl_FragColor = vec4(clamp(open / float(max(uSlices, 1)), 0.0, 1.0), here.a, 0.0, 1.0);
   }`;
 
+/** Marks with a depth below zero what the cabin covers for certain: there it is solid at the point and all round it. */
+const COVER = /* glsl */ `
+  varying vec2 vUv; uniform highp sampler2D uFrom;
+  void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy), most = textureSize(uFrom, 0) - 1;
+    for (int i = 0; i < 9; i++) if (texelFetch(uFrom, clamp(at + ivec2(i % 3, i / 3) - 1, ivec2(0), most), 0).a <= 0.0) discard;
+    gl_FragColor = vec4(0.0, 0.0, 0.0, -1.0);
+  }`;
+
 /** Takes the sixteen turns together, without mixing in what lies behind or before. */
 const BLUR = /* glsl */ `
   varying vec2 vUv; uniform highp sampler2D uFrom;
@@ -143,6 +164,7 @@ export class ContactShade {
   private seen = 0;
   private readonly search = pass(SEARCH, { uLens: { value: new THREE.Vector2() }, uReach: { value: new THREE.Vector2() }, uSlices: { value: 2 }, uSteps: { value: 4 } });
   private readonly blur = pass(BLUR, {});
+  private readonly cover = pass(COVER, {});
   private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.search);
   private readonly page = new THREE.Scene().add(this.quad);
   private readonly flat = new THREE.Camera();
@@ -171,9 +193,10 @@ export class ContactShade {
 
   /**
    * Work it out for the solid things in a scene. `least` and `most` bound how far a corner's shade reaches, in the units
-   * of the scene, and `strength` fades the whole of it.
+   * of the scene, and `strength` fades the whole of it. What lies behind the solid things of `over`, which was worked
+   * out just before, is not drawn at all.
    */
-  prepare(scene: THREE.Scene, camera: THREE.PerspectiveCamera, quality: Quality, least: number, most: number, strength = 1): void {
+  prepare(scene: THREE.Scene, camera: THREE.PerspectiveCamera, quality: Quality, least: number, most: number, strength = 1, over: ContactShade | null = null): void {
     this.seen = this.possible && quality.slices ? strength : 0;
     if (this.seen <= 0) return;
     const { gl, search, blur } = this, [shape, raw, done] = this.fit(), layers = camera.layers.mask, alpha = gl.getClearAlpha();
@@ -186,6 +209,11 @@ export class ContactShade {
     gl.render(scene, camera);
     scene.overrideMaterial = null;
     camera.layers.mask = layers;
+    if (over && over.seen > 0) {
+      this.cover.uniforms.uFrom.value = over.targets[0].texture;
+      this.quad.material = this.cover;
+      gl.render(this.page, this.flat);
+    }
     const m = camera.projectionMatrix.elements, u = search.uniforms;
     u.uFrom.value = shape.texture;
     u.uLens.value.set(1 / m[0], 1 / m[5]);
@@ -200,6 +228,12 @@ export class ContactShade {
     }
     gl.setRenderTarget(null);
   }
+
+  /** Whether there is anything near enough in this view. */
+  get any(): boolean { return this.seen > 0; }
+
+  /** How far off things are, in the green channel, if there is anything. */
+  get depths(): THREE.Texture | null { return this.seen > 0 ? this.targets[2].texture : null; }
 
   /** Have the materials drawn next read this view's shade. */
   use(): void {

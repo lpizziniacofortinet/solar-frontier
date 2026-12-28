@@ -7,6 +7,7 @@ import { NEBULAE } from '../src/data/nebulae';
 import { STATIONS } from '../src/data/stations';
 import { BLUEPRINTS } from '../src/render/ShipView';
 import { Hull, section } from '../src/render/ships/kit';
+import { Reflections } from '../src/render/Reflections';
 import { soften, softness } from '../src/render/SoftShadow';
 
 /** Feed it frames of a length for some seconds. */
@@ -125,6 +126,30 @@ function volume(g: THREE.BufferGeometry): number {
   for (let i = 0; i < p.count; i += 3) sum += a.fromBufferAttribute(p, i).dot(b.fromBufferAttribute(p, i + 1).cross(c.fromBufferAttribute(p, i + 2)));
   return sum;
 }
+
+describe('reflections', () => {
+  it('are left out at Low and take more steps the higher the level', () => {
+    const [low, medium, high] = QUALITIES.map((q) => q.rays);
+    expect(low).toBe(0);
+    expect(medium).toBeGreaterThan(0);
+    expect(high).toBeGreaterThan(medium);
+  });
+  it('find a point where the last frame showed it, however the camera has turned since', () => {
+    const mirrors = new Reflections(), camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100), point = new THREE.Vector3(1, 0.5, -8);
+    camera.updateMatrixWorld();
+    const shown = point.clone().project(camera);
+    mirrors.begin(new THREE.Texture(), 8);
+    mirrors.use(camera);
+    expect(mirrors.uniforms.uRays.value).toBe(0); // there is no frame before the first
+    mirrors.keep([camera]);
+    camera.rotation.set(0.1, 0.3, 0);
+    camera.updateMatrixWorld();
+    mirrors.use(camera);
+    expect(mirrors.uniforms.uRays.value).toBe(8);
+    const found = point.clone().applyMatrix4(camera.matrixWorldInverse).applyMatrix4(mirrors.uniforms.uPast.value);
+    expect(found.distanceTo(shown)).toBeLessThan(1e-6);
+  });
+});
 
 describe('ship hulls', () => {
   it('face outwards whichever way round their sections run', () => {

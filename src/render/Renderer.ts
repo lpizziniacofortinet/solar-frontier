@@ -24,6 +24,7 @@ import { SightView } from './SightView';
 import { LENS, LandingDust, TIME } from './Effects';
 import { type Light, lampWork } from './Place';
 import { type Beam, Glow } from './Glow';
+import { Reflections } from './Reflections';
 import { ContactShade, shades } from './ContactShade';
 import { GpuClock } from './GpuClock';
 import { type Graphics, Pace } from './Pace';
@@ -141,6 +142,7 @@ export class Renderer {
   /** Shade in the corners of what is near outside, and of the ship or its cabin. */
   private readonly shadeOutside: ContactShade;
   private readonly shadeNear: ContactShade;
+  private readonly mirrors = new Reflections();
   /** The pilot's own ship as the station's Sun sees it: nothing to look at, but it casts a shadow. */
   private readonly double = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
 
@@ -346,14 +348,17 @@ export class Renderer {
     this.gl.info.autoReset = false;
     this.gl.info.reset();
     this.clock.begin();
-    this.corners(external, camera);
-    this.gl.clear();
     // Whatever is outside goes through the glow. The cabin does not, so that its screens stay crisp.
     if (!this.effects) this.pace.spent = false;
     const glows = this.effects && !this.pace.spent && this.glow.possible;
-    if (glows) this.glow.begin();
-    this.shadeOutside.use();
     const beam = glows ? this.beam(state, frame, eye) : null;
+    this.corners(external, camera, !!beam);
+    this.gl.clear();
+    if (glows) this.glow.begin(!!beam);
+    const { rays } = this.pace.quality;
+    this.mirrors.begin(glows ? this.glow.before : null, rays);
+    this.shadeOutside.use();
+    this.mirrors.use(camera, external ? this.shadeNear.depths : null, METRE);
     this.sky.behind(beam && this.glow.past, beam);
     if (ready) this.gl.render(this.space, camera);
     if (beam) this.glow.look(beam);
@@ -361,11 +366,15 @@ export class Renderer {
     this.gl.clearDepth();
     this.gl.render(this.outside, rig.camera);
     this.shadeNear.use();
+    this.mirrors.use(rig.camera, external ? this.shadeOutside.depths : null, 1 / METRE);
     if (external) {
       this.gl.clearDepth();
       this.gl.render(this.near, rig.camera);
     }
-    if (glows) this.glow.end(beam);
+    // From the cabin only stations and ships outside can mirror anything, and those only when they are close.
+    if (glows) this.glow.end(beam, rays > 0 && (external || this.shadeOutside.any));
+    this.mirrors.keep([camera, rig.camera]);
+    if (!external) this.mirrors.begin(null, 0);
     const marks = !this.tunnel.covers;
     if (!external && marks) this.gl.render(this.sights.scene, this.sights.camera);
     if (!external) {
@@ -381,11 +390,12 @@ export class Renderer {
   set graphics(g: Graphics) { if (this.pace.choose(g)) this.resize(); }
 
   /** Work out the shade in corners, for the ship or cabin and for whatever else is close enough to see it on. */
-  private corners(external: boolean, camera: THREE.PerspectiveCamera): void {
+  private corners(external: boolean, camera: THREE.PerspectiveCamera, beam: boolean): void {
     const { quality } = this.pace, near = Math.min(this.nearest?.distance ?? Infinity, this.others.nearest, this.asteroids.nearest);
     const strength = this.ready && !this.tunnel.covers ? Math.min(1, Math.max(0, 3 - near)) : 0;
-    this.shadeOutside.prepare(this.space, camera, quality, 0.0015, 0.03, strength);
     this.shadeNear.prepare(this.near, this.rig.camera, quality, external ? 0.4 : 0.05, external ? 4 : 0.3);
+    // Behind the cabin's walls nothing needs drawing, unless the Sun's shafts must know what stands there.
+    this.shadeOutside.prepare(this.space, camera, quality, 0.0015, 0.03, strength, external || beam ? null : this.shadeNear);
   }
 
   /** Give the ship's double the same hull. */

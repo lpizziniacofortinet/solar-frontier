@@ -8,7 +8,7 @@ import { type Finish, type Surroundings, lit, weathered } from '../weather';
 /** The finishes a structure is made of. Each becomes one mesh. */
 export type Part =
   | 'hull' | 'dark' | 'trim' | 'accent' | 'steel' | 'roof' | 'panel' | 'glass' | 'garden' | 'field' | 'rock' | 'ice' | 'liquid' | 'white'
-  | 'foil' | 'grate' | 'web' | 'mesh'
+  | 'foil' | 'deck' | 'grate' | 'web' | 'mesh'
   | 'light' | 'guide' | 'hot' | 'soot';
 
 export type Point = [number, number, number];
@@ -218,7 +218,7 @@ const plain = (color: number, roughness: number, metalness: number, more: THREE.
 /** How each finish takes dirt and reflects. */
 const WEAR: Partial<Record<Part, Finish>> = {
   hull: { grime: 0.6, chips: 0.45 }, dark: { grime: 0.7 }, roof: { grime: 0.75, chips: 0.4 }, trim: { grime: 0.5, chips: 0.6 }, accent: { grime: 0.5, chips: 0.6 }, foil: { grime: 0.1, mirror: 0.04, rough: 1, foil: true }, white: { grime: 0.35 },
-  steel: { grime: 0.45, mirror: 0.1 }, grate: { grime: 0.5 }, web: { grime: 0.45 }, mesh: { grime: 0.2 }, panel: { grime: 0.12, mirror: 0.08 }, glass: { grime: 0.08, mirror: 0.16 }, liquid: { grime: 0, mirror: 0.05, dusty: false },
+  steel: { grime: 0.45, mirror: 0.1 }, deck: { grime: 0.3, mirror: 0.08, dusty: false }, grate: { grime: 0.5 }, web: { grime: 0.45 }, mesh: { grime: 0.2 }, panel: { grime: 0.12, mirror: 0.08 }, glass: { grime: 0.08, mirror: 0.16 }, liquid: { grime: 0, mirror: 0.05, dusty: false },
   garden: { grime: 0, mirror: 0.03 }, field: { grime: 0, rough: 0.5, dusty: false }, rock: { grime: 0.2, rough: 0.9 }, ice: { grime: 0.1, rough: 0.55, mirror: 0.02 },
 };
 
@@ -233,6 +233,8 @@ export function finishes(p: Palette, around: Surroundings): Record<Part, THREE.M
   const made: Record<Part, THREE.Material> = {
     steel: plain(0x8a949a, 0.45, 0.42),
     foil: plain(0xe0a860, 0.42, 0.85),
+    // Bare plates, polished by all that was ever dragged over them.
+    deck: plated(0xa9afb3, 0.26, 0.85),
     grate: cutout('grate', 0x7c868c), web: cutout('web', 0x8f999f), mesh: cutout('mesh', 0xb4bcc0),
     panel: plain(0x1b3560, 0.24, 0.35),
     glass: plain(0x1d4657, 0.12, 0.3, { emissive: 0x12313c, emissiveIntensity: 0.9 }),

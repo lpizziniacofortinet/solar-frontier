@@ -46,7 +46,7 @@ Windows and lamps glow and light the walls round them, hulls show dirt and refle
 engines blow up dust as you land.
 
 **Graphics** in the settings is on *Automatic*: it starts with everything on and steps down by itself when frames come slowly. *High*, *Medium* and *Low* keep to one level. Low leaves
-out the shade in corners and the shadows that soften with distance. "Glow and soft highlights" can be turned off as well. *Show frame rate and cost* puts the figures in the top right corner.
+out the shade in corners, reflections and the shadows that soften with distance. "Glow and soft highlights" can be turned off as well. *Show frame rate and cost* puts the figures in the top right corner.
 
 Prices drift from day to day, and large orders move them against you. To wait for a better price,
 stay docked and speed up time. Stations also sell fuel and repair the hull. If you run out of fuel,

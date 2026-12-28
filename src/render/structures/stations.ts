@@ -18,7 +18,7 @@ export interface StationDesign {
 function berth(k: Kit): void {
   k.tube('hull', 58, 38, 40, 0, 90, 0, 8);
   k.tube('trim', 59.5, 58.5, 5, 0, 107, 0, 8);
-  k.tube('dark', 46, 46, 4, 0, 111, 0, 8);
+  k.tube('deck', 46, 46, 4, 0, 111, 0, 8);
   k.round(8, () => k.box('guide', 7, 2, 7, 50, 112, 0), 0.39);
   k.round(2, () => {
     k.box('hull', 8, 88, 14, 34, 152, 0);
