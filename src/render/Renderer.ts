@@ -17,12 +17,13 @@ import { Cockpit, type Hit } from '../cockpit/Cockpit';
 import { MAP_WINDOW } from '../cockpit/pages/MapPage';
 import { TOUCH_SPEED, rockRadius, rocksRound } from '../sim/Asteroids';
 import { AsteroidView } from './AsteroidView';
+import { CabinDust } from '../cockpit/CabinDust';
 import { CameraRig, SEAT } from './CameraRig';
 import { InstrumentBand } from './InstrumentBand';
 import { SightView } from './SightView';
 import { LENS, LandingDust, TIME } from './Effects';
 import { type Light, lampWork } from './Place';
-import { Glow } from './Glow';
+import { type Beam, Glow } from './Glow';
 import { ContactShade, shades } from './ContactShade';
 import { GpuClock } from './GpuClock';
 import { type Graphics, Pace } from './Pace';
@@ -40,6 +41,7 @@ import { SkyView } from './SkyView';
 import { CraftView } from './CraftView';
 import { BuoyView, StationView } from './StationView';
 import { TunnelView } from './TunnelView';
+import { CAST } from './BodyView';
 import { Worlds } from './Worlds';
 import { starNamed } from '../data/catalogue';
 import { CHARGE, type JumpDesk } from '../core/JumpDesk';
@@ -116,6 +118,8 @@ export class Renderer {
   /** A dim light from behind the viewer, so that shaded sides keep their shape. */
   private readonly fill = new THREE.DirectionalLight(0x9fc0dc, 0.95);
   private readonly dust = new DustView();
+  /** Dust inside the cabin, where the sunlight falls in. */
+  private readonly specks = new CabinDust();
   private readonly entry = new EntryGlow();
   private readonly landingDust = new LandingDust();
   /** Sparks, gas and fire: of whatever is out there, in kilometres, and of the pilot's own ship, in metres. */
@@ -162,6 +166,7 @@ export class Renderer {
     this.rigs = new RigView(system);
     this.space.add(this.far.mesh, this.cloud.mesh, this.asteroids.group, this.rocks.group, this.lane.group, this.cutter.group, this.rigs.group);
     this.cockpit = new Cockpit(gl);
+    this.cockpit.group.add(this.specks.points);
     this.cockpit.mapPane.material.map = this.mapPicture.texture;
     shades(this.cockpit.group);
     this.sights = new SightView(system);
@@ -262,8 +267,9 @@ export class Renderer {
     camera.updateMatrixWorld();
 
     const pixels = this.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    CAST.value = this.pace.quality.cast;
     if (ready) {
-      for (const view of this.views) view.update(frame.eph, eye, pixels, this.neighbours(view.body));
+      for (const view of this.views) view.update(frame.eph, eye, pixels, this.neighbours(view.body), this.pace.quality.horizon);
       for (const station of this.stations) station.update(frame.eph, eye, pixels, seconds, this.lit, dt);
       lampWork();
     }
@@ -309,6 +315,7 @@ export class Renderer {
     this.brakeGlow(state.ship.thrust, external, seconds, dt);
     this.fill.position.set(-0.4, 0.5, 1).applyQuaternion(rig.camera.quaternion).multiplyScalar(40).add(this.fill.target.position);
     this.light(state, frame, sunSeen, external, dt);
+    this.specks.update(this.sun, sunSeen, !external && this.pace.quality.shafts > 0);
     const v = state.ship.velocity;
     const speed = length(v);
     this.jump(state, seconds, dt);
@@ -346,7 +353,10 @@ export class Renderer {
     const glows = this.effects && !this.pace.spent && this.glow.possible;
     if (glows) this.glow.begin();
     this.shadeOutside.use();
+    const beam = glows ? this.beam(state, frame, eye) : null;
+    this.sky.behind(beam && this.glow.past, beam);
     if (ready) this.gl.render(this.space, camera);
+    if (beam) this.glow.look(beam);
     if (this.tunnel.mesh.visible) this.gl.render(this.veil, camera);
     this.gl.clearDepth();
     this.gl.render(this.outside, rig.camera);
@@ -355,7 +365,7 @@ export class Renderer {
       this.gl.clearDepth();
       this.gl.render(this.near, rig.camera);
     }
-    if (glows) this.glow.end();
+    if (glows) this.glow.end(beam);
     const marks = !this.tunnel.covers;
     if (!external && marks) this.gl.render(this.sights.scene, this.sights.camera);
     if (!external) {
@@ -511,6 +521,22 @@ export class Renderer {
 
   private neighbours(body: CelestialBody): CelestialBody[] {
     return body.kind === 'moon' ? [body.parent!] : body.children.filter((c) => c.kind === 'moon' && c.radius > 5);
+  }
+
+  /** The star in the picture, when there is something about that its light can show in. */
+  private beam(state: GameState, frame: Snapshot, eye: Vec3): Beam | null {
+    const steps = this.pace.quality.shafts;
+    if (!steps || !this.ready || this.tunnel.covers) return null;
+    const { x, y, behind } = this.project(normalize(scale(eye, -1))), at = { x: x / this.width, y: 1 - y / this.height };
+    if (behind) return null;
+    const outside = Math.max(0, -at.x, at.x - 1, -at.y, at.y - 1), under = this.views.find((v) => v.body.id === state.ship.refId), air = under?.body.def.atmosphere?.[3] ?? 0;
+    let thick = 0;
+    if (under && air && under.shared.uInside.value.w) thick = Math.min(1, air * 2.5) * Math.exp(-Math.max(0, length(sub(eye, frame.eph.position[under.body.id])) / under.body.radius - 1) / 0.006);
+    // Steam and dust hang about a station. The gas of a nebula is thin, but there is a great deal of it.
+    const off = this.nearest?.distance ?? Infinity, near = 0.36 * Math.min(1, Math.max(0, 1.6 - off)), gas = this.sky.nebula.mesh.visible ? 0.3 : 0;
+    const strength = (0.4 * thick + Math.max(near, gas) * (1 - thick)) * Math.max(0, 1 - outside / 0.35);
+    // A station that is too far off for shafts still hides the star behind it.
+    return strength > 0.01 || off < 12 ? { ...at, strength, wide: thick, steps, tint: this.stationSun.color, depth: Math.log2(1 + length(eye) * 0.5) / Math.log2(this.spaceCamera.far + 1) } : null;
   }
 
   /** How bright the air round the ship is, and what it leaves of the Sun's colour. */

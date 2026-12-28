@@ -50,6 +50,17 @@ describe('the finest wear', () => {
   it('comes with grown stations at other stars, and never round the Sun', () => { for (const s of STATIONS) expect(s.body.paint).toBeUndefined(); });
 });
 
+describe('relief from orbit and shafts of light', () => {
+  it('are left out at Low, and grow finer with each level', () => {
+    for (const key of ['horizon', 'cast', 'shafts'] as const) {
+      const [low, medium, high] = QUALITIES.map((q) => q[key]);
+      expect(low).toBe(0);
+      expect(medium).toBeGreaterThan(0);
+      expect(high).toBeGreaterThan(medium);
+    }
+  });
+});
+
 describe('sparks and gas', () => {
   const still = new THREE.Vector3(), here = (cloud: Particles, i = 0) => (cloud as unknown as { at: Float32Array }).at.slice(i * 3, i * 3 + 3);
   it('are fewer at the lower levels', () => {

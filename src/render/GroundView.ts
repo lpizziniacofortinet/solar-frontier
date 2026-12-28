@@ -4,7 +4,7 @@ import type { CelestialBody } from '../sim/CelestialBody';
 import { type Vec3, conjugate, cross, dot, length, normalize, rotate, scale, sub, vec } from '../sim/math';
 import type { Ephemeris, SolarSystem } from '../sim/SolarSystem';
 import { LAND_HEIGHT, LAND_WIDTH, landField, portSites, terrainHeight } from '../sim/Terrain';
-import { type BodyView, SURFACE_FRAGMENT, isIcy, isSea } from './BodyView';
+import { type BodyView, LEVEL, SURFACE_FRAGMENT, isIcy, isSea } from './BodyView';
 import { MAX_PORTS, TERRAIN_GLSL } from './terrainShader';
 
 /** Cells across half a grid, and the number of nested grids. Each is twice as coarse as the one inside it. */
@@ -25,7 +25,7 @@ ${TERRAIN_GLSL}
 attribute float level;
 uniform vec3 uUp, uEast, uNorth;
 uniform vec2 uCentre[${LEVELS}], uOffset[${LEVELS}], uCamera;
-uniform float uCell[${LEVELS}], uCameraRise, uBelow; uniform int uLast;
+uniform float uCell[${LEVELS}], uCameraRise, uBelow, uFade, uPainted, uTexel; uniform sampler2D uMap; uniform int uLast;
 varying float vHigh; varying vec3 vLocal, vView, vNormalLocal; varying vec2 vPlane; flat varying vec3 vInner;
 void main() {
   int l = int(level);
@@ -41,7 +41,7 @@ void main() {
   {
     vec3 rough = uEast * away.x + uNorth * away.y + uUp * (-dot(plane, plane) / (2.0 * uRadius) + uBelow);
     vec4 c = projectionMatrix * viewMatrix * modelMatrix * vec4(rough, 1.0);
-    float margin = 3.0 * cell + min(length(away) * 0.5, 2.5);
+    float margin = 3.0 * cell + min(length(away) * 0.5, 2.5) + uPainted * uRadius;
     vec2 over = (abs(c.xy) - c.w) / sqrt(1.0 + vec2(projectionMatrix[0][0] * projectionMatrix[0][0], projectionMatrix[1][1] * projectionMatrix[1][1]));
     if (cell == 0.0 || c.w < -margin || max(over.x, over.y) > margin) {
       vLocal = dir; vNormalLocal = dir; vHigh = 0.0; vPlane = away; vInner = vec3(0.0, 0.0, -1.0); vView = -rough;
@@ -52,13 +52,21 @@ void main() {
   }
   float h = terrain(dir, grain);
   vHigh = h / uRelief2;
+  float ground = h;
+  if (uFade < 1.0) {
+    // From high up the mountains are those of the painted map, as on the globe. On the way down they give way to these.
+    vec2 on = vec2(atan(-dir.z, dir.x) / 6.28318530718 + 0.5, asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359 + 0.5);
+    float high = uPainted * uRadius * textureLod(uMap, on, max(0.0, log2(max(grain / uRadius, 0.004) / (6.2831853 * uTexel)))).a - uPainted * uRadius * ${LEVEL};
+    for (int i = 0; i < uPortCount; i++) high = mix(uPorts[i].w, high, smoothstep(0.4, 6.0, length(dir - uPorts[i].xyz) * uRadius));
+    ground = mix(high, h, uFade);
+  }
   float step_ = max(grain, 0.004);
   vec3 e = normalize(uEast - dir * dot(uEast, dir)), n = cross(dir, e);
   float de = terrain(normalize(dir + e * step_ / uRadius), grain) - h, dn = terrain(normalize(dir + n * step_ / uRadius), grain) - h;
   vNormalLocal = normalize(dir - (e * de + n * dn) / step_);
   float s = dot(plane, plane) / (uRadius * uRadius), root = sqrt(1.0 + s);
   float dip = -s / (root * (1.0 + root));
-  float rise = dip + h / uRadius * (1.0 + dip);
+  float rise = dip + ground / uRadius * (1.0 + dip);
   float lift = rise - uCameraRise;
   vec3 local = uEast * (away.x * (1.0 + rise) + uCamera.x * lift) + uNorth * (away.y * (1.0 + rise) + uCamera.y * lift) + uUp * uRadius * lift;
   vLocal = dir;

@@ -84,7 +84,7 @@ export class SkyView {
     this.zodiac.frustumCulled = false;
 
     this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(1, 160, 96), new THREE.ShaderMaterial({
-      uniforms: { uTint: this.tint, uClose: this.close, uHue: this.hue },
+      uniforms: { uTint: this.tint, uClose: this.close, uHue: this.hue, uPast: { value: null }, uAt: { value: new THREE.Vector4() } },
       vertexShader: /* glsl */ `
         #include <common>
         #include <logdepthbuf_pars_vertex>
@@ -122,11 +122,17 @@ export class SkyView {
 
     // A billboard that faces the camera; its size follows the Sun's apparent size.
     this.glow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uClose: { value: 0 }, uTint: this.tint, uHue: this.hue },
+      uniforms: { uCentre: { value: new THREE.Vector3() }, uSize: { value: 1 }, uDisc: { value: 0.1 }, uSeen: { value: 1 }, uClose: { value: 0 }, uTint: this.tint, uHue: this.hue, uPast: { value: null }, uAt: { value: new THREE.Vector4() } },
       vertexShader: /* glsl */ `
-        varying vec2 vP; varying vec3 vLook; uniform vec3 uCentre; uniform float uSize, uClose;
+        varying vec2 vP; varying vec3 vLook; varying float vPast; uniform vec3 uCentre; uniform float uSize, uClose, uDisc; uniform sampler2D uPast; uniform vec4 uAt;
         void main() {
           vP = position.xy;
+          // The glare goes when something stands before the star, by what the last frame found there.
+          vPast = 1.0;
+          if (uAt.z > 0.0 && uClose <= 0.0) {
+            float across = uDisc * uSize * projectionMatrix[1][1] * 0.35; vPast = 0.0;
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) vPast += textureLod(uPast, clamp(uAt.xy + vec2(x, y) * across * vec2(uAt.w, 1.0), 0.0, 1.0), 0.0).a / 9.0;
+          }
           if (uClose > 0.0) {
             // The Sun fills much of the sky, so the whole view is covered and the angle is worked out for each point.
             gl_Position = vec4(position.xy, 1.0, 1.0);
@@ -137,7 +143,7 @@ export class SkyView {
           gl_Position = p.xyww;
         }`,
       fragmentShader: /* glsl */ `
-        varying vec2 vP; varying vec3 vLook; uniform float uDisc, uSeen, uClose, uSize; uniform vec3 uTint, uCentre, uHue;
+        varying vec2 vP; varying vec3 vLook; varying float vPast; uniform float uDisc, uSeen, uClose, uSize; uniform vec3 uTint, uCentre, uHue;
         void main() {
           float r = length(vP);
           if (uClose > 0.0) r = acos(clamp(dot(normalize(vLook), normalize(mat3(viewMatrix) * uCentre)), -1.0, 1.0)) / uSize;
@@ -147,7 +153,7 @@ export class SkyView {
           float corona = mix(0.95 / (x * x) + 0.11 / x, 0.9 * exp(-(x - 1.0) * 30.0) + 0.3 * exp(-(x - 1.0) * 5.0) + 0.012 / x, uClose) * (r < uDisc ? 1.0 - 0.95 * uClose : 1.0);
           float a = atan(vP.y, vP.x);
           float rays = pow(abs(sin(a * 3.0 + 0.4)), 40.0) * 0.16 / x;
-          gl_FragColor = vec4(uTint * uHue * vec3(1.0, 0.80, 0.55) * (corona + rays * (1.0 - uClose)) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), uClose) * edge * uSeen, 1.0);
+          gl_FragColor = vec4(uTint * uHue * vec3(1.0, 0.80, 0.55) * (corona + rays * (1.0 - uClose)) * mix(vec3(1.0), vec3(1.0, 0.72, 0.5), uClose) * edge * uSeen * vPast, 1.0);
           #include <colorspace_fragment>
         }`,
       blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,
@@ -156,6 +162,13 @@ export class SkyView {
     this.glow.frustumCulled = false;
     this.nebula = new NebulaView(renderer, this.stars.uniforms.uDim as { value: number });
     this.group.add(band, points, this.nebula.mesh, this.near, this.zodiac, this.sunDisc, this.glow);
+  }
+
+  /** What stood before the star in the last frame, and where it is in the picture. */
+  behind(past: THREE.Texture | null, at: { x: number; y: number } | null): void {
+    const u = this.glow.material.uniforms, inside = !!past && !!at && at.x > 0 && at.x < 1 && at.y > 0 && at.y < 1;
+    u.uPast.value = past;
+    u.uAt.value.set(at?.x ?? 0, at?.y ?? 0, inside ? 1 : 0, window.innerHeight / window.innerWidth);
   }
 
   /** Show the sky of another star, which is `radius` km across the middle to the edge. */

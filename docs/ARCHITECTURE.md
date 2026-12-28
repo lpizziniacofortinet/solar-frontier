@@ -135,6 +135,19 @@ How the design serves them:
 - Each frame draws the picture twice, pulled along the currents and half a cycle of 80 seconds apart, and fades from one to the other. Medium leaves out the finest wisps, and Low draws one still picture.
 - It is drawn after the stars and before everything else, so its dust hides stars and never a ship or a world.
 
+## Relief and shafts of light
+
+- **Worlds with mountains on their edge** (`BodyView.ts`). Within four radii, a solid world without a sea is drawn as rings round the point below the
+  viewer, most of them at the horizon, and the painted heights lift them (`CAP` in the shader). Lower down, `GroundView` starts from the same heights and
+  turns them into the real terrain between 0.12 and 0.07 radii, so that nothing jumps. This is for the eye only: collisions use `sim/Terrain.ts` as before.
+  Phobos and Deimos are always lumpy (`LUMPY`).
+- **Shadows of mountains** come from a short search towards the Sun through the painted heights (`overLand`), and only near the edge of the night.
+- **Shafts of light** (`Glow.look` and `Glow.shafts`) are drawn at a quarter of the size and only where there is something to shine in: in air, near a
+  station, or under a nebula. In empty space the passes are not run. Once space is drawn, its depth tells what stands before the star. The same
+  picture hides the star's glare behind a station or a hill, one frame late.
+- **Dust in the cabin** (`cockpit/CabinDust.ts`) shows only in the beams, by a look into the cabin's shadow map for each speck.
+- `Pace.ts` sets all of it: `horizon`, `cast` and `shafts`. Low has none of them.
+
 ## Shapes: asteroids, wrecks and things with holes
 
 - **Asteroids** come in eight shapes (`sim/RockShape.ts`): a height over every direction, with craters, that the rules and the picture both use. Each rock stretches its shape a little its

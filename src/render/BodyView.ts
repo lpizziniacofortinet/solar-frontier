@@ -9,13 +9,35 @@ import { MAX_PORTS } from './terrainShader';
 
 const MAX_OCCLUDERS = 4;
 
+/** The painted height that lies on the ball itself: about the middle, so that a world grows no larger by its mountains. */
+export const LEVEL = '0.55';
+
 export const SURFACE_VERTEX = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 varying vec2 vUv; varying vec3 vLocal; varying vec3 vView;
+#if defined(CAP) || defined(LUMPY)
+uniform sampler2D uMap; uniform float uPainted, uTexel;
+#endif
+#ifdef CAP
+uniform vec3 uCapUp, uCapEast, uCapNorth; uniform float uHorizon;
+#endif
 void main() {
+  vec3 at = position;
   vUv = uv; vLocal = position;
-  vec4 world = modelMatrix * vec4(position, 1.0);
+#ifdef CAP
+  // Rings round the point below the viewer: few where the ground is seen from above, and most of them at the
+  // horizon, where its height shows. Behind that, the highest peaks still look over it.
+  float near = uHorizon - 0.10, a = at.x < 0.3 ? near * at.x / 0.3 : near + 0.27 * (at.x - 0.3) / 0.7;
+  vec3 dir = uCapUp * cos(a) + (uCapEast * cos(at.y) + uCapNorth * sin(at.y)) * sin(a);
+  vec2 on = vec2(atan(-dir.z, dir.x) / 6.28318530718 + 0.5, asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359 + 0.5);
+  at = dir * (1.0 + uPainted * textureLod(uMap, on, max(0.0, log2(0.004 / (6.2831853 * uTexel)))).a - uPainted * ${LEVEL});
+  vLocal = dir;
+#endif
+#ifdef LUMPY
+  at *= 1.0 - uPainted * (1.0 - textureLod(uMap, uv, 3.0).a);
+#endif
+  vec4 world = modelMatrix * vec4(at, 1.0);
   vView = -world.xyz; // the camera sits at the origin
   gl_Position = projectionMatrix * viewMatrix * world;
   #include <logdepthbuf_vertex>
@@ -29,7 +51,9 @@ export const SURFACE_FRAGMENT = /* glsl */ `
 varying float vHigh; varying vec3 vNormalLocal; varying vec2 vPlane; uniform bool uGreen, uIcy; flat varying vec3 vInner;
 uniform float uFade, uCraggy; uniform vec4 uPorts[${MAX_PORTS}]; uniform int uPortCount;
 #else
+#ifndef CAP
 varying vec2 vUv;
+#endif
 uniform vec4 uCut;
 #endif
 varying vec3 vLocal; varying vec3 vView;
@@ -39,6 +63,7 @@ uniform bool uClouds, uSea, uFire, uCities;
 uniform float uRough, uRelief, uTexel, uCloudTurn, uGas, uRings, uAmbient, uGain, uBodyRadius;
 uniform vec3 uSun; uniform mat3 uToLocal; uniform vec4 uAir;
 uniform vec4 uOccluders[${MAX_OCCLUDERS}]; uniform int uOccluderCount;
+uniform int uCast;
 ${NOISE}
 ${AIR}
 /** The cloud map wraps round, so its steps in longitude are worked out from both sides of the date line. */
@@ -46,56 +71,77 @@ float seamless(sampler2D map, vec2 uv) {
   vec2 other = vec2(fract(uv.x + 0.5), uv.y);
   return min(fwidth(uv.x), 1.0) > fwidth(other.x) ? textureGrad(map, uv, dFdx(other), dFdy(other)).r : texture2D(map, uv).r;
 }
+/**
+ * The share of the Sun's disc that shows over the land towards it. Mountains near the edge of the night throw
+ * shadows many times longer than they are high, and the curve of the world itself is part of the sum.
+ */
+float overLand(vec3 n, vec2 uv, float raw, float here, float turn, float sharp) {
+  // The height that the bumps in the light stand for.
+  float high = uRelief * uTexel * 12.566;
+  vec3 way = normalize(uSun - n * raw);
+  float rise = raw / max(sqrt(1.0 - raw * raw), 0.05), far = min(sqrt(2.0 * high) * 1.1, high / max(rise, 0.01)), seen = 1.0;
+  // A straight line on the map is close enough for so short a way.
+  vec3 east = normalize(vec3(n.z, 0.0, -n.x) + 1e-5);
+  vec2 along = vec2(dot(way, east) / max(sqrt(1.0 - n.y * n.y), 0.12), dot(way, cross(n, east)) * 2.0) / 6.2831853;
+  for (int i = 0; i < uCast && seen > 0.0; i++) {
+    float t = (float(i) + turn) / float(uCast), s = uTexel * 9.0 + far * t * t;
+    float wide = far * 2.0 * t / float(uCast);
+    float over = high * (textureLod(uMap, uv + along * s, max(sharp, log2(wide / (6.2831853 * uTexel) + 1e-4))).a - here) - s * rise - 0.5 * s * s;
+    seen = min(seen, 1.0 - smoothstep(-0.006, 0.010, over / s));
+  }
+  return seen;
+}
 void main() {
   vec3 n = normalize(vLocal);
 #ifdef PATCH
   // The finer grid inside this one covers its middle.
   if (max(abs(vPlane.x - vInner.x), abs(vPlane.y - vInner.y)) < vInner.z) discard;
-  vec2 vUv = vec2(atan(-n.z, n.x) / 6.28318530718 + 0.5, asin(clamp(n.y, -1.0, 1.0)) / 3.14159265359 + 0.5);
+  float afar = 1.0 - uFade;
 #else
+  const float afar = 1.0;
   // The detailed ground is drawn separately.
   if (dot(n, uCut.xyz) > uCut.w) discard;
 #endif
   #include <logdepthbuf_fragment>
+#if defined(PATCH) || defined(CAP)
+  vec2 vUv = vec2(atan(-n.z, n.x) / 6.28318530718 + 0.5, asin(clamp(n.y, -1.0, 1.0)) / 3.14159265359 + 0.5);
+  // Steps in longitude at the date line would pick the blurriest texture level, so work them out both ways.
+  vec2 across = vec2(fract(vUv.x + 0.5), vUv.y);
+  bool seam = fwidth(vUv.x) > fwidth(across.x);
+  vec2 du_ = seam ? dFdx(across) : dFdx(vUv), dv_ = seam ? dFdy(across) : dFdy(vUv);
+  #define onMap(uv) textureGrad(uMap, uv, du_, dv_)
+#else
+  #define onMap(uv) texture2D(uMap, uv)
+#endif
   vec3 view = normalize(uToLocal * vView);
   // Noise at four sizes sharpens what the painted map is too coarse for. Each fades out by itself
   // once it is finer than a pixel.
   vec4 n1 = texture(uGrain, n * 3.1) - 0.5, n2 = texture(uGrain, n.yzx * 9.7 + 0.3) - 0.5;
   vec4 n3 = texture(uGrain, n.zxy * 31.0 + 0.6) - 0.5, n4 = texture(uGrain, n * 97.0 + 0.1) - 0.5;
-#ifdef PATCH
-  // Steps in longitude at the date line would pick the blurriest texture level, so work them out both ways.
-  vec2 across = vec2(fract(vUv.x + 0.5), vUv.y);
-  bool seam = fwidth(vUv.x) > fwidth(across.x);
-  vec2 du_ = seam ? dFdx(across) : dFdx(vUv), dv_ = seam ? dFdy(across) : dFdy(vUv);
-  vec4 texel = textureGrad(uMap, vUv, du_, dv_);
-#else
   // Shift the map a little by the noise: coasts, craters and cloud edges break up instead of blurring.
   vec2 narrow = vec2(1.0 / max(sqrt(1.0 - n.y * n.y), 0.15), 2.0);
   vec2 shift = uGas > 0.0
     ? (n1.xy * 1.2 + n2.xy * 1.5 + n3.yz * 1.2 + n4.xy * 0.8) * vec2(9.0, 1.3) * uTexel * narrow * uGas
     : (n3.xy * 2.6 + n4.yz * 2.0) * uTexel * narrow;
-  vec4 texel = texture2D(uMap, vUv + shift);
-#endif
+  vec4 texel = onMap(vUv + shift * afar);
   vec3 col = pow(texel.rgb, vec3(2.2));
   bool sea = uSea && texel.a < 0.3;
 
   vec3 bumped = n;
   if (uRelief > 0.0) {
     vec3 east = normalize(vec3(n.z, 0.0, -n.x) + 1e-5), north = cross(n, east);
-    float du = texture2D(uMap, vUv + vec2(uTexel, 0.0)).a - texture2D(uMap, vUv - vec2(uTexel, 0.0)).a;
-    float dv = texture2D(uMap, vUv + vec2(0.0, uTexel * 2.0)).a - texture2D(uMap, vUv - vec2(0.0, uTexel * 2.0)).a;
+    float du = onMap(vUv + vec2(uTexel, 0.0)).a - onMap(vUv - vec2(uTexel, 0.0)).a;
+    float dv = onMap(vUv + vec2(0.0, uTexel * 2.0)).a - onMap(vUv - vec2(0.0, uTexel * 2.0)).a;
     bumped = normalize(n - uRelief * (east * du + north * dv));
-#ifndef PATCH
-    if (!sea) {
+    if (!sea && afar > 0.0) {
       vec3 g = n2.xyz * 0.10 + n3.xyz * 0.20 + n4.xyz * 0.26;
-      bumped = normalize(bumped - (g - n * dot(g, n)) * uRough);
-      col *= 1.0 + (n1.a * 0.12 + n2.a * 0.16 + n3.a * 0.22 + n4.a * 0.28) * (uSea ? 1.2 : 1.0);
+      bumped = normalize(bumped - (g - n * dot(g, n)) * uRough * afar);
+      col *= 1.0 + afar * (n1.a * 0.12 + n2.a * 0.16 + n3.a * 0.22 + n4.a * 0.28) * (uSea ? 1.2 : 1.0);
     }
-#endif
   }
   if (uGas > 0.0) col *= 1.0 + (n2.a * 0.10 + n3.a * 0.10 + n4.a * 0.07) * uGas;
 #ifdef PATCH
-  {
+  if (uFade > 0.0) {
     vec3 km = n * uBodyRadius; float far = length(vView);
     float slope = 1.0 - clamp(dot(vNormalLocal, n), 0.0, 1.0);
     // One ready-made noise volume at several sizes: height in alpha, slope in rgb.
@@ -133,6 +179,15 @@ void main() {
 
   float raw = dot(n, uSun);
   float light = max(dot(bumped, uSun), 0.0) * smoothstep(-0.03, 0.06, raw);
+  float open = 1.0, sharp = log2(max(length(fwidth(n)) / (6.2831853 * uTexel), 1.0));
+  // Slopes that face away from the Sun are dark by themselves.
+  if (dot(bumped, uSun) > 0.0 && uCast > 0 && uRelief > 0.0 && !sea && afar > 0.0 && raw > -0.2 && raw < 0.45) {
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    open = overLand(n, vUv, raw, texel.a, 0.3 + 0.7 * turn, sharp);
+    // Peaks past the edge of the night still catch the Sun.
+    float gate = smoothstep(-0.16, -0.02, raw) * open;
+    light = mix(light, max(dot(bumped, uSun), 0.0) * mix(gate, open, smoothstep(0.0, 0.35, raw)), afar);
+  }
   // Air scatters some light past the terminator.
   if (uAir.a > 0.0) light = mix(light, smoothstep(-0.12, 1.0, raw), 0.35 * uAir.a);
 
@@ -302,6 +357,13 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Steps of the search for the shadows of mountains, or 0 to leave them out. The same for all worlds. */
+export const CAST = { value: 0 };
+/** From the lowest painted land to the highest, in body radii. Half of that under air, which would lie below the peaks. */
+const PAINTED = 0.0135;
+/** Mountains stand out on the edge of a world up to this height above it, and rise as one comes nearer. */
+const LIFTED = 3;
+
 /** Worlds seen as cloud tops, and how turbulent those look. */
 const GAS: Record<string, number> = { venus: 0.5, jupiter: 1, saturn: 0.35, uranus: 0.1, neptune: 0.7, titan: 0.15 };
 const gasOf = (body: CelestialBody): number => (body.def.look ? { shroud: 0.45, giant: 0.4 + 0.6 * body.def.look.detail }[body.def.look.style as string] ?? 0 : GAS[body.id] ?? 0);
@@ -311,6 +373,20 @@ export const isIcy = (body: CelestialBody): boolean => body.id === 'europa' || b
 const SPHERE = new THREE.SphereGeometry(1, 128, 80);
 /** For worlds that are only a few dozen pixels across. */
 const SMALL_SPHERE = new THREE.SphereGeometry(1, 40, 24);
+
+/** Rings by spokes. The shader bends them over the side of the world that faces the viewer. */
+function capOf(rings: number, spokes: number): THREE.BufferGeometry {
+  const points = new Float32Array((rings + 1) * (spokes + 1) * 3), index: number[] = [];
+  for (let i = 0; i <= rings; i++) for (let j = 0; j <= spokes; j++) {
+    points.set([i / rings, j === spokes ? 0 : (j / spokes) * Math.PI * 2, 0], (i * (spokes + 1) + j) * 3);
+    if (i === rings || j === spokes) continue;
+    const a = i * (spokes + 1) + j, b = a + spokes + 1;
+    index.push(a, b, b + 1, a, b + 1, a + 1);
+  }
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(points, 3)).setIndex(index);
+}
+const caps = new Map<number, THREE.BufferGeometry>();
+const cap = (spokes: number): THREE.BufferGeometry => caps.get(spokes) ?? caps.set(spokes, capOf(12 + spokes / 48, spokes)).get(spokes)!;
 
 /**
  * Smallest apparent radius, in radians. True to scale, every other planet would be a
@@ -340,6 +416,9 @@ export class BodyView {
   readonly shared: Record<string, THREE.IUniform>;
   readonly surfaceUniforms: Record<string, THREE.IUniform>;
   private readonly globe: THREE.Mesh;
+  /** The same surface with its mountains standing up, for a viewer near enough to see them on its edge. */
+  private raised: THREE.ShaderMaterial | null = null;
+  private readonly solid: boolean;
   private shell: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null = null;
   private rings: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial> | null = null;
   private readonly occluders: THREE.Vector4[] = [];
@@ -365,11 +444,14 @@ export class BodyView {
         uMap: { value: textures.map }, uSea: { value: sea }, uFire: { value: body.def.look?.style === 'lava' }, uCities: { value: body.children.some((c) => c.isStation) },
         uRelief: { value: gas ? 0 : sea ? 0.7 : 2.2 }, uTexel: { value: textures.texel },
         uGas: { value: gas }, uRough: { value: sea ? 0.7 : isIcy(body) ? 0.5 : 1 }, uGain: { value: 1 }, uAmbient: { value: gas ? 0.005 : 0.009 },
-        uOccluders: { value: this.occluders }, uOccluderCount: { value: 0 },
+        uOccluders: { value: this.occluders }, uOccluderCount: { value: 0 }, uCast: CAST,
+        uPainted: { value: body.def.shape ? 0.14 : 0 }, uCapUp: { value: new THREE.Vector3() }, uCapEast: { value: new THREE.Vector3() }, uCapNorth: { value: new THREE.Vector3() }, uHorizon: { value: 1 },
       },
+      defines: body.def.shape ? { LUMPY: 1 } : {},
       vertexShader: SURFACE_VERTEX, fragmentShader: SURFACE_FRAGMENT,
     });
     this.surfaceUniforms = this.surface.uniforms;
+    this.solid = !gas && !sea && !body.def.shape;
     const globe = new THREE.Mesh(SPHERE, this.surface);
     if (body.def.shape) globe.scale.set(...body.def.shape);
     this.globe = globe;
@@ -401,7 +483,7 @@ export class BodyView {
     this.group.traverse((o) => { o.frustumCulled = false; });
   }
 
-  update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, neighbours: CelestialBody[]): void {
+  update(eph: Ephemeris, camera: Vec3, pixelsPerRadian: number, neighbours: CelestialBody[], spokes = 0): void {
     const { body } = this;
     const centre = eph.position[body.id];
     const offset = sub(centre, camera);
@@ -414,6 +496,7 @@ export class BodyView {
     const sphere = (radius / dist) * pixelsPerRadian < 40 ? SMALL_SPHERE : SPHERE;
     this.globe.geometry = sphere;
     if (this.shell) this.shell.geometry = sphere;
+    this.globe.material = this.surface;
     this.group.position.set(offset.x, offset.y, offset.z);
 
     const toParent = body.parent ? normalize(sub(eph.position[body.parent.id], centre)) : { x: 1, y: 0, z: 0 };
@@ -438,14 +521,33 @@ export class BodyView {
     this.shared.uInside.value.set(from.x, from.y, from.z, inside ? Math.min(1, (AIR_THICKNESS - high) / 0.008) : 0);
     if (this.shell) this.shell.material.side = inside ? THREE.BackSide : THREE.FrontSide;
     const u = this.surface.uniforms;
+    if (this.solid) {
+      const lift = Math.min(1, Math.max(0, LIFTED + 1 - high));
+      u.uPainted.value = spokes ? PAINTED * lift * (this.shell ? 0.5 : 1) : 0;
+      if (spokes && lift > 0) this.raise(from, high, spokes);
+    }
     u.uOccluderCount.value = count;
     // From afar only the lit side matters, so lift it to read as a bright point of colour.
     u.uGain.value = 1 + 0.9 * Math.min(1, Math.max(0, (radius / body.radius - 1.05) * 2));
     u.uCloudTurn.value = (eph.time / (86400 * 9)) % 1;
   }
 
+  /** Lay the rings round the point below the viewer. */
+  private raise(from: Vec3, high: number, spokes: number): void {
+    const u = this.surface.uniforms, up = u.uCapUp.value.set(from.x, from.y, from.z).normalize() as THREE.Vector3;
+    u.uCapEast.value.set(up.z, 0, -up.x);
+    if (Math.abs(up.y) > 0.999) u.uCapEast.value.set(1, 0, 0);
+    u.uCapEast.value.addScaledVector(up, -up.dot(u.uCapEast.value)).normalize();
+    u.uCapNorth.value.crossVectors(up, u.uCapEast.value);
+    u.uHorizon.value = Math.max(0.12, Math.acos(Math.min(1, 1 / high)));
+    this.raised ??= new THREE.ShaderMaterial({ uniforms: u, defines: { CAP: 1 }, vertexShader: SURFACE_VERTEX, fragmentShader: SURFACE_FRAGMENT });
+    this.globe.material = this.raised;
+    this.globe.geometry = cap(spokes);
+  }
+
   dispose(): void {
     this.surface.dispose();
+    this.raised?.dispose();
     this.shell?.material.dispose();
     this.rings?.geometry.dispose();
     this.rings?.material.dispose();
