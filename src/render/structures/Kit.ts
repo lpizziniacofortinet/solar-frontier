@@ -8,7 +8,7 @@ import { type Finish, type Surroundings, lit, weathered } from '../weather';
 /** The finishes a structure is made of. Each becomes one mesh. */
 export type Part =
   | 'hull' | 'dark' | 'trim' | 'accent' | 'steel' | 'roof' | 'panel' | 'glass' | 'garden' | 'field' | 'rock' | 'ice' | 'liquid' | 'white'
-  | 'grate' | 'web' | 'mesh'
+  | 'foil' | 'grate' | 'web' | 'mesh'
   | 'light' | 'guide' | 'hot' | 'soot';
 
 export type Point = [number, number, number];
@@ -180,7 +180,7 @@ export class Kit {
 }
 
 /** The colours that set one place apart from the next. */
-export interface Palette { hull: number; trim: number; accent: number; light: number; dark?: number; roof?: number; rock?: number }
+export interface Palette { hull: number; trim: number; accent: number; light: number; dark?: number; roof?: number; rock?: number; /** It was grown by others, not built by people. */ grown?: boolean }
 
 /** A soft round spot, for soot. */
 function spot(): THREE.CanvasTexture {
@@ -217,10 +217,13 @@ const plain = (color: number, roughness: number, metalness: number, more: THREE.
 
 /** How each finish takes dirt and reflects. */
 const WEAR: Partial<Record<Part, Finish>> = {
-  hull: { grime: 0.6 }, dark: { grime: 0.7 }, roof: { grime: 0.75 }, trim: { grime: 0.5 }, accent: { grime: 0.5 }, white: { grime: 0.35 },
+  hull: { grime: 0.6, chips: 0.45 }, dark: { grime: 0.7 }, roof: { grime: 0.75, chips: 0.4 }, trim: { grime: 0.5, chips: 0.6 }, accent: { grime: 0.5, chips: 0.6 }, foil: { grime: 0.1, mirror: 0.04, rough: 1, foil: true }, white: { grime: 0.35 },
   steel: { grime: 0.45, mirror: 0.1 }, grate: { grime: 0.5 }, web: { grime: 0.45 }, mesh: { grime: 0.2 }, panel: { grime: 0.12, mirror: 0.08 }, glass: { grime: 0.08, mirror: 0.16 }, liquid: { grime: 0, mirror: 0.05, dusty: false },
   garden: { grime: 0, mirror: 0.03 }, field: { grime: 0, rough: 0.5, dusty: false }, rock: { grime: 0.2, rough: 0.9 }, ice: { grime: 0.1, rough: 0.55, mirror: 0.02 },
 };
+
+/** What a grown station is grown of. */
+const GROWN = ['hull', 'dark', 'roof', 'trim', 'accent', 'white'] as const;
 
 let sooty: THREE.Texture | null = null;
 
@@ -229,6 +232,7 @@ export function finishes(p: Palette, around: Surroundings): Record<Part, THREE.M
   const leaves = (stone ??= stoneTexture());
   const made: Record<Part, THREE.Material> = {
     steel: plain(0x8a949a, 0.45, 0.42),
+    foil: plain(0xe0a860, 0.42, 0.85),
     grate: cutout('grate', 0x7c868c), web: cutout('web', 0x8f999f), mesh: cutout('mesh', 0xb4bcc0),
     panel: plain(0x1b3560, 0.24, 0.35),
     glass: plain(0x1d4657, 0.12, 0.3, { emissive: 0x12313c, emissiveIntensity: 0.9 }),
@@ -242,7 +246,12 @@ export function finishes(p: Palette, around: Surroundings): Record<Part, THREE.M
     trim: plated(p.trim, 0.55, 0.05), accent: plated(p.accent, 0.55, 0.05), rock: plain(p.rock ?? 0x6f6a64, 0.95, 0, { map: leaves }),
     light: lit(p.light, 2.4, true), guide: lit(0x74f0a4, 2.6), hot: lit(0xff7a2c, 3.4),
   };
-  for (const [part, wear] of Object.entries(WEAR)) weathered(made[part as Part] as THREE.MeshStandardMaterial, around, wear);
+  if (p.grown) for (const part of GROWN) {
+    made[part].dispose();
+    made[part] = plain({ hull: p.hull, dark: 0x4a5a5c, roof: p.roof ?? p.hull, trim: p.trim, accent: p.accent, white: p.hull }[part], 0.42, 0.1);
+    weathered(made[part] as THREE.MeshStandardMaterial, around, { grime: 0.15, mirror: 0.05, rough: 0.35, grown: true });
+  }
+  for (const [part, wear] of Object.entries(WEAR)) if (!(p.grown && (GROWN as readonly string[]).includes(part))) weathered(made[part as Part] as THREE.MeshStandardMaterial, around, wear);
   return made;
 }
 

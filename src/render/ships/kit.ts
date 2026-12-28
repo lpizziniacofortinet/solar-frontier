@@ -72,6 +72,8 @@ export const section = (w: number, h: number, z: number, y = 0, cut = 0.42): num
 /** What a shipbuilder has to hand: materials, and quick ways to add parts made of them. */
 export interface Yard {
   paint: THREE.Material; dark: THREE.Material; trim: THREE.Material; steel: THREE.Material; black: THREE.Material; glass: THREE.Material;
+  /** Gold foil, for tanks and instruments that must keep their temperature. */
+  foil: THREE.Material;
   /** Open metal grating, for thin sheets. */
   grating: THREE.Material;
   /** Glows with the engines. */

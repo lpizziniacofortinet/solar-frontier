@@ -113,7 +113,7 @@ const meridian: StationDesign = {
       for (let j = 0; j < 4; j++) for (const z of [-1, 1]) still.cells(48, 100, 68 + j * 56, -285, z * 56);
     });
     still.round(2, () => { still.beam('steel', [0, -285, 0], [70, -285, 0], 3); for (let j = 0; j < 4; j++) still.box('white', 40, 26, 1, 52, -285, (j - 1.5) * 9); }, Math.PI / 2);
-    still.ball('dark', 22, 0, -345);
+    still.ball('foil', 22, 0, -345);
     still.ring('steel', 23, 1.6, 0, -345);
     for (const s of [-1, 1]) still.at(s * 20, -225, 0, 0, () => { still.beam('steel', [0, 0, 0], [s * 26, 0, 26], 2); still.wireDish(19, s * 26, 2, 26); });
     // Braces behind the solar wings.
@@ -368,7 +368,7 @@ const huygens: StationDesign = {
       still.beam('steel', [20, -132, 0], [l * 0.7, -152, 0], 0.7);
       for (let j = 1; j < 6; j++) still.box('trim', 4, 5, 5, (l / 6) * j, -152);
       if (i % 2) still.at(l, -152, 0, 0, () => { still.add('hull', new THREE.CylinderGeometry(11, 11, 46, 16, 1).rotateX(1), new THREE.Matrix4()); still.add('glass', new THREE.CylinderGeometry(9.4, 9.4, 1, 16).rotateX(1), new THREE.Matrix4().makeTranslation(0, 12.8, 19.9)); still.add('trim', new THREE.CylinderGeometry(12, 12, 4, 16).rotateX(1), new THREE.Matrix4().makeTranslation(0, 10.8, 16.8)); });
-      else { still.box('hull', 12, 9, 9, l, -152); still.box('guide', 2, 2, 2, l + 8, -152); }
+      else { still.box('foil', 12, 9, 9, l, -152); still.box('guide', 2, 2, 2, l + 8, -152); }
     }, 0.3);
     // Solar cells are of little use this far out: two small reactors light the place.
     still.round(2, () => { still.beam('steel', [10, -188, 0], [74, -188, 0], 2.6); still.tube('dark', 9, 9, 24, 82, -188, 0, 12); still.tube('trim', 10, 10, 3, 82, -178, 0, 12); }, 1.2);

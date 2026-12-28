@@ -4,6 +4,9 @@ import { cutsOut } from './cutouts';
 import { grain } from './grain';
 import type { Bounce } from './structures/Bounce';
 
+/** Whether surfaces show their finest wear. Low leaves it out. */
+export const FINE = { value: 1 };
+
 /** What stands round a ship or a structure, in its own axes and metres. All its finishes share one of these. */
 export class Surroundings {
   readonly uniforms = {
@@ -23,6 +26,9 @@ export class Surroundings {
     /** How strong lamps look: by day the eye hardly sees their light, at night it is all there is. */
     uLamps: { value: 1 },
     uBounceSeen: { value: new THREE.Vector2(0, 1) },
+    /** The way it flies through air, and how close its hull is to burning: 0 is cool, 1 is all it stands. */
+    uBurn: { value: new THREE.Vector4(0, 0, -1, 0) },
+    uFine: FINE,
   };
 
   light(b: Bounce): void {
@@ -53,13 +59,30 @@ export interface Finish {
   mirror?: number;
   /** Dust settles on it. */
   dusty?: boolean;
+  /** How far its paint is chipped and scratched down to the metal, 0 to 1. */
+  chips?: number;
+  /** Ceramic tiles against the heat of entry cover what faces down. */
+  tiles?: boolean;
+  /** Crinkled foil, as blankets against sunlight are made of. */
+  foil?: boolean;
+  /** The hull glows when the air burns it. */
+  burns?: boolean;
+  /** Metal coloured by its own heat. The attribute `along` is 0 where it is hottest and 1 where it is coolest; the number, how hot it runs now. */
+  bell?: { value: number };
+  /** Pipes that carry waste heat, and how hot they run now. */
+  pipes?: { value: number };
+  /** Grown and not built: ribbed, pearly and veined. */
+  grown?: boolean;
 }
 
 const HEAD = /* glsl */ `
   varying vec3 vOwn;
   uniform mediump sampler3D uGrain; uniform mediump sampler3D uBounce;
   uniform vec3 uEye, uSunAt, uWorldLight, uAirLight, uBounceLow, uBounceSize;
-  uniform float uLamps; uniform vec4 uWorldAt, uSoil; uniform vec2 uBounceSeen;
+  uniform float uLamps, uFine; uniform vec4 uBurn; float metal, chip; vec3 ember;
+  /** The colour of something that glows with heat, from dull red to nearly white. */
+  vec3 heatGlow(float t) { return vec3(1.0, 0.09, 0.012) * smoothstep(0.0, 0.5, t) * 0.8 + vec3(1.2, 0.55, 0.12) * smoothstep(0.35, 0.9, t) + vec3(1.0, 1.1, 0.9) * smoothstep(0.8, 1.3, t); }
+  uniform vec4 uWorldAt, uSoil; uniform vec2 uBounceSeen;
   vec3 ownNormal; float grime, closed, sheen; vec3 spill;
   /** What a mirror would show in a direction: the lit world, the air above the ground, or empty space. */
   vec3 around(vec3 d, float blur) {
@@ -69,22 +92,93 @@ const HEAD = /* glsl */ `
     return mix(sky, uWorldLight * bands, world * step(0.001, uWorldAt.w));
   }`;
 
+/** Bare metal along the seams of the plates and in long scratches. Both fade out where they are finer than the pixels. */
+const CHIPS = /* glsl */ `
+  if (uFine > 0.5 && close < 0.4) {
+    vec4 flake = texture(uGrain, vOwn * 0.83), fleck = texture(uGrain, vOwn * 3.9 + 0.3);
+    #ifdef USE_MAP
+      float seam = smoothstep(0.62, 0.40, bare);
+    #else
+      float seam = 0.3;
+    #endif
+    float worn = smoothstep(0.73, 0.77, flake.a * 0.42 + fleck.a * 0.58 + 0.13 * seam + (CHIPS - 0.5) * 0.12 + 0.16 * (cloud.a - 0.5));
+    // Scratches run aft, as whatever makes them comes from ahead.
+    vec4 line = texture(uGrain, vOwn * vec3(5.3, 5.3, 0.17) + 0.7);
+    float scratch = smoothstep(0.80, 0.86, line.a + 0.12 * (speck.a - 0.5)) * smoothstep(0.012, 0.004, close) * CHIPS;
+    chip = max(worn * smoothstep(0.4, 0.12, close), scratch * 0.7) * (1.0 - dust);
+    // Primer shows round the edge of a chip, and metal in the middle.
+    metal = chip * smoothstep(0.45, 0.9, chip);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.21, 0.16, 0.12), vec3(0.47, 0.48, 0.50), metal), chip);
+  }`;
+
+/** Each tile was made by itself, so each is a little darker or lighter, and here and there one is new. */
+const TILES = /* glsl */ `
+  float under = smoothstep(-0.45, -0.62, ownNormal.y);
+  if (under > 0.0) {
+    vec2 grid = vOwn.xz / 0.42; grid.x += 0.5 * mod(floor(grid.y), 2.0);
+    vec2 cell = floor(grid), in01 = abs(fract(grid) - 0.5); float own = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+    float gap = smoothstep(0.455, 0.485, max(in01.x, in01.y)) * smoothstep(0.12, 0.03, close);
+    vec3 tile = mix(vec3(0.030, 0.031, 0.034), vec3(0.075, 0.072, 0.068), own * own) * (0.7 + 0.6 * speck.a);
+    tile = mix(tile, vec3(0.30, 0.29, 0.27), step(0.975, own));
+    diffuseColor.rgb = mix(diffuseColor.rgb, tile * (1.0 - 0.75 * gap), under); metal *= 1.0 - under; sheen = mix(sheen, 1.15 - 0.3 * own, under);
+  }`;
+
+/** Hot metal keeps the colours that its heat gave it: straw, then purple, then blue. */
+const BELL = /* glsl */ `
+  float stain = clamp(1.0 - vAlong + (cloud.a - 0.5) * 0.3 + (speck.a - 0.5) * 0.25, 0.0, 1.0);
+  vec3 temper = mix(vec3(1.0), vec3(1.05, 0.82, 0.52), smoothstep(0.12, 0.34, stain));
+  temper = mix(temper, vec3(0.66, 0.44, 0.62), smoothstep(0.34, 0.54, stain));
+  temper = mix(temper, vec3(0.40, 0.50, 0.80), smoothstep(0.54, 0.74, stain));
+  temper = mix(temper, vec3(0.44, 0.42, 0.40), smoothstep(0.78, 0.98, stain));
+  diffuseColor.rgb *= temper; metal = 0.8;
+  ember = heatGlow(uHot * (0.95 - 0.95 * vAlong) + (speck.a - 0.5) * 0.12 * uHot) * (gl_FrontFacing ? 0.14 : 0.45);`;
+
+const PIPES = /* glsl */ `
+  float across = abs(fract(vOwn.z * 2.6) - 0.5) * 2.0, pipe = smoothstep(0.55, 0.1, across), detail = smoothstep(0.16, 0.05, close);
+  pipe = mix(0.4, pipe, detail);
+  diffuseColor.rgb *= 0.75 + 0.6 * pipe;
+  ember = heatGlow(uHot * (0.12 + 0.30 * pipe + 0.45 * (speck.a - 0.5))) * 0.09;`;
+
+const BURNS = /* glsl */ `
+  if (uBurn.w > 0.0) {
+    // What meets the air is hottest; the rest is warmed through the hull.
+    float facingAir = clamp(dot(ownNormal, uBurn.xyz), 0.0, 1.0);
+    ember += heatGlow(uBurn.w * (0.02 + 1.0 * pow(facingAir, 0.8) + 0.25 * (speck.a - 0.5) + 0.1 * (sheen - 0.7))) * 0.6;
+    diffuseColor.rgb *= 1.0 - 0.5 * uBurn.w * facingAir;
+  }`;
+
+/** Ribs, mother-of-pearl that changes with the angle, and veins with a faint light in them. */
+const GROWN = /* glsl */ `
+  vec4 flesh = texture(uGrain, vOwn * 0.0061 + 0.2), pore = texture(uGrain, vOwn * 0.052);
+  float rib = 0.5 + 0.5 * sin((vOwn.y * 0.55 + (vOwn.x + vOwn.z) * 0.09) + flesh.a * 9.0);
+  float turned = abs(dot(ownNormal, normalize(uEye - vOwn)));
+  vec3 pearl = 0.5 + 0.5 * cos(6.2832 * (turned * 0.9 + flesh.a * 1.3) + vec3(0.0, 2.1, 4.2));
+  vec3 hue = diffuseColor.rgb;
+  diffuseColor.rgb = mix(hue * 0.30, hue * 0.95, rib * rib) * mix(vec3(1.0), pearl * 1.6, 0.15) * (0.65 + 0.7 * pore.a);
+  float vein = smoothstep(0.013, 0.0, abs(flesh.a - 0.52)) * smoothstep(0.5, 0.75, pore.a);
+  ember = vec3(0.10, 0.52, 0.42) * vein * 0.3;
+  sheen = 0.4 + 0.5 * rib; metal = 0.18;`;
+
+/** Foil has creases of a hand's breadth, with flat faces between them. */
+const FOLDS = '(floor(texture(uGrain, vOwn * 0.55).rgb * 6.0) / 6.0 - 0.42) * 1.1 + (texture(uGrain, vOwn * 1.9).rgb - 0.5) * 1.1';
+
 /**
  * Adds to a standard material what makes a big thing look used and present: finer plates, streaks
  * of dirt, dust at its foot, shaded corners, lamplight on the walls, and reflections of the sky
  * and the nearest world.
  */
 export function weathered<M extends THREE.MeshStandardMaterial>(material: M, around: Surroundings, finish: Finish = {}): M {
-  const { grime = 0.6, rough = 0, mirror = 0, dusty = true } = finish;
-  material.customProgramCacheKey = () => `weathered ${grime} ${rough} ${mirror} ${dusty} ${!!material.alphaMap}`;
+  const { grime = 0.6, rough = 0, mirror = 0, dusty = true, chips = 0, tiles = false, foil = false, burns = false, bell, pipes, grown = false } = finish;
+  material.customProgramCacheKey = () => `weathered ${grime} ${rough} ${mirror} ${dusty} ${!!material.alphaMap} ${chips} ${tiles} ${foil} ${burns} ${!!bell} ${!!pipes} ${grown}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, around.uniforms);
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOwn;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position;');
+    if (bell ?? pipes) shader.uniforms.uHot = bell ?? pipes!;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vOwn;${bell ? ' attribute float along; varying float vAlong;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvOwn = position;${bell ? ' vAlong = along;' : ''}`);
     takesShade(shader);
     if (material.alphaMap) cutsOut(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HEAD}`)
+      .replace('#include <common>', `#include <common>\n${HEAD}\n${bell ? 'varying float vAlong;' : ''} ${bell ?? pipes ? 'uniform float uHot;' : ''}`)
       .replace('#include <map_fragment>', /* glsl */ `
         ownNormal = normalize(cross(dFdx(vOwn), dFdy(vOwn)));
         #ifdef USE_MAP
@@ -105,12 +199,26 @@ export function weathered<M extends THREE.MeshStandardMaterial>(material: M, aro
         diffuseColor.rgb *= 0.90 + 0.22 * cloud.a;
         // Dust from the ground lies on the lower walls and on whatever faces up.
         float dust = ${dusty ? 'uSoil.w' : '0.0'} * clamp(exp(-max(vOwn.y, 0.0) / 9.0) * (0.35 + 0.8 * speck.a) + max(ownNormal.y, 0.0) * 0.45 * smoothstep(0.35, 0.7, cloud.a), 0.0, 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uSoil.rgb * (0.7 + 0.5 * speck.a), dust);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, uSoil.rgb * (0.7 + 0.5 * speck.a), dust);
+        metal = 0.0; chip = 0.0; ember = vec3(0.0);
+        float close = max(length(dFdx(vOwn)), length(dFdy(vOwn)));
+        ${chips ? CHIPS.replaceAll('CHIPS', chips.toFixed(3)) : ''}
+        ${tiles ? TILES : ''}
+        ${foil ? `diffuseColor.rgb *= 0.72 + 0.5 * texture(uGrain, vOwn * 0.9).a; sheen = 0.9;` : ''}
+        ${bell ? BELL : ''}
+        ${pipes ? PIPES : ''}
+        ${grown ? GROWN : ''}
+        ${burns ? BURNS : ''}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 0.85, metal);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += ember;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor * (0.72 + 0.42 * sheen + 0.7 * grime) + dust * 0.4, 0.06, 1.0);`)
+        roughnessFactor = clamp(roughnessFactor * (0.72 + 0.42 * sheen + 0.7 * grime) + dust * 0.4, 0.06, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.34, metal);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${rough ? `{
-          vec3 slope = (texture(uGrain, vOwn * 0.035).rgb - 0.5) + (texture(uGrain, vOwn * 0.14).rgb - 0.5) * 0.8 + (texture(uGrain, vOwn * 0.61).rgb - 0.5) * 0.6;
+          vec3 slope = ${foil ? FOLDS : '(texture(uGrain, vOwn * 0.035).rgb - 0.5) + (texture(uGrain, vOwn * 0.14).rgb - 0.5) * 0.8 + (texture(uGrain, vOwn * 0.61).rgb - 0.5) * 0.6'};
           slope -= ownNormal * dot(slope, ownNormal);
           ownNormal = normalize(ownNormal - slope * ${rough.toFixed(3)});
           // From the thing's own axes to the view's, by way of the screen, which both are known on.

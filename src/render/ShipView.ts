@@ -33,7 +33,8 @@ export class ShipView {
   private readonly strobes: THREE.Object3D[] = [];
   private readonly gear = new THREE.Group();
   private down = 0;
-  private readonly radiators: THREE.MeshStandardMaterial;
+  /** How hot the main engines, the front thrusters and the radiators are, 0 to 1. */
+  private readonly heat = { engines: { value: 0 }, retros: { value: 0 }, radiators: { value: 0 } };
   private readonly engineLight = new THREE.PointLight(0x7fb8ff, 0, 40, 1.6);
   private readonly materials: THREE.Material[] = [];
   private level = 0;
@@ -46,12 +47,14 @@ export class ShipView {
     const plan = this.plan = BLUEPRINTS[id] ?? wayfarer;
     const { map, bump } = plating();
     const own = <M extends THREE.Material>(m: M): M => { this.materials.push(m); return m; };
-    const material = (color: number, roughness: number, metalness: number, panels = true, finish: Finish = { grime: 0.45, mirror: 0.03 }) => own(weathered(new THREE.MeshStandardMaterial({
+    const material = (color: number, roughness: number, metalness: number, panels = true, finish: Finish = { grime: 0.45, mirror: 0.03, burns: true }) => own(weathered(new THREE.MeshStandardMaterial({
       color, roughness, metalness, side: THREE.DoubleSide, flatShading: true,
       ...(panels && { map, bumpMap: bump, bumpScale: 1.2 }),
     }), this.around, finish));
-    const dark = material(0x86919a, 0.62, 0.3), steel = material(0x8d979d, 0.42, 0.6, false);
-    this.radiators = own(new THREE.MeshStandardMaterial({ color: 0x3a434a, roughness: 0.5, metalness: 0.3, emissive: 0xc8481c, emissiveIntensity: 0, side: THREE.DoubleSide }));
+    const dark = material(0x86919a, 0.62, 0.3, true, { grime: 0.45, mirror: 0.03, burns: true, chips: 0.35 }), steel = material(0x8d979d, 0.42, 0.6, false);
+    const radiator = material(0x3a434a, 0.5, 0.3, false, { grime: 0.2, pipes: this.heat.radiators });
+    const bells = material(0xa9adb0, 0.36, 0.8, false, { grime: 0.25, mirror: 0.05, bell: this.heat.engines }), retroBells = material(0xa9adb0, 0.36, 0.8, false, { grime: 0.25, mirror: 0.05, bell: this.heat.retros });
+    const painted: Finish = { grime: 0.45, mirror: 0.03, burns: true, chips: 0.5 };
     const add = (geometry: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D = this.group) => {
       const mesh = new THREE.Mesh(wrapPanels(geometry), m);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -63,9 +66,9 @@ export class ShipView {
     grating.alphaMap = fineGrate();
     const yard: Yard = {
       grating,
-      paint: material(livery?.paint ?? plan.paint, 0.55, 0.05), dark, trim: material(livery?.trim ?? plan.trim, 0.6, 0.05), steel, black: material(0x20262a, 0.8, 0.2, false),
+      paint: material(livery?.paint ?? plan.paint, 0.55, 0.05, true, { ...painted, tiles: true }), dark, trim: material(livery?.trim ?? plan.trim, 0.6, 0.05, true, painted), steel, black: material(0x20262a, 0.8, 0.2, false),
       glass: own(weathered(new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.12, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true }), this.around, { grime: 0.05, mirror: 0.16 })),
-      radiator: this.radiators,
+      radiator, foil: material(0xe0a860, 0.42, 0.85, false, { grime: 0.12, mirror: 0.04, rough: 1, foil: true, burns: true }),
       add: (g, m) => add(g, m),
       box: (w, h, l, x, y, z, m) => add(new THREE.BoxGeometry(w, h, l).translate(x, y, z), m),
       loft: (sections, m) => add(new Hull().loft(sections).build(), m),
@@ -137,13 +140,18 @@ export class ShipView {
       (back > 0 ? this.plumes : this.retroPlumes).push({ mesh, strength: r });
       (back > 0 ? this.flares : this.retroFlares).push(flare);
     };
+    /** Marks how far down a bell each corner is, for its colours. */
+    const bell = (g: THREE.BufferGeometry, m: THREE.Material, throat: number, mouth: number) => {
+      const { geometry } = add(g, m), p = geometry.attributes.position;
+      geometry.setAttribute('along', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => (p.getZ(i) - throat) / (mouth - throat)), 1));
+    };
     for (const [x, y, z, r] of plan.engines) {
-      add(new THREE.CylinderGeometry(r * 1.12, r * 0.75, 1.9, 20, 1, true).rotateX(Math.PI / 2).translate(x, y, z - 0.7), steel);
+      bell(new THREE.CylinderGeometry(r * 1.12, r * 0.75, 1.9, 20, 1, true).rotateX(Math.PI / 2).translate(x, y, z - 0.7), bells, z - 1.65, z + 0.25);
       add(new THREE.TorusGeometry(r * 1.12, 0.09, 6, 20).translate(x, y, z + 0.25), dark);
       nozzle(x, y, z, r, 1);
     }
     for (const [x, y, z, r] of plan.retros) {
-      add(new THREE.CylinderGeometry(r * 0.75, r * 1.1, 0.9, 14, 1, true).rotateX(Math.PI / 2).translate(x, y, z - 0.1), steel);
+      bell(new THREE.CylinderGeometry(r * 0.75, r * 1.1, 0.9, 14, 1, true).rotateX(Math.PI / 2).translate(x, y, z - 0.1), retroBells, z + 0.35, z - 0.55);
       nozzle(x, y, z, r, -1);
     }
     mergeParts(this.group);
@@ -206,8 +214,11 @@ export class ShipView {
     this.nozzles.color.setRGB(0.10, 0.17, 0.30).lerp(hot, Math.min(1, level * 1.4));
     this.retroNozzles.color.setRGB(0.07, 0.12, 0.17).lerp(hot, Math.min(1, retro * 1.4));
     this.engineLight.intensity = level * 60;
-    const heat = this.radiators.emissiveIntensity;
-    this.radiators.emissiveIntensity = heat + (Math.min(1, level + retro) * 0.3 - heat) * (1 - Math.exp(-dt * 0.5));
+    // Metal heats up faster than it cools, and the radiators follow last.
+    const { engines, retros, radiators } = this.heat;
+    for (const [part, goal, up, down] of [[engines, Math.min(1, level), 0.9, 0.22], [retros, Math.min(1, retro), 0.9, 0.22], [radiators, Math.min(1, level + retro), 0.25, 0.09]] as const) {
+      part.value += (goal - part.value) * (1 - Math.exp(-dt * (goal > part.value ? up : down)));
+    }
     for (const { sprite, fires } of this.jets) {
       const f = Math.min(1, Math.max(0, fires(push)));
       sprite.visible = f > 0.05;

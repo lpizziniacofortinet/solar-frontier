@@ -6,6 +6,10 @@ import { Kit, TURN } from './structures/Kit';
 import { STATION_DESIGNS, type StationDesign } from './structures/stations';
 import type { Ephemeris } from '../sim/SolarSystem';
 import { type Vec3, sub } from '../sim/math';
+import { hash } from '../sim/random';
+
+/** The share of stations at other stars that people did not build. */
+const GROWN = 0.3;
 
 /** One orbital station, built from its own design in `structures/stations.ts` when it first comes into sight. */
 export class StationView {
@@ -26,7 +30,9 @@ export class StationView {
   }
 
   private build(): void {
-    const [still, spin, counter] = [new Kit(60), new Kit(60), new Kit(60)], palette = { ...this.design.palette, ...this.body.def.paint };
+    const [still, spin, counter] = [new Kit(60), new Kit(60), new Kit(60)], { paint } = this.body.def;
+    // Some of those at other stars were grown by their makers. Their lamps are paler and greener.
+    const grown = !!paint && hash(`${this.body.id}.grown`) < GROWN, palette = { ...this.design.palette, ...paint, ...(grown && { grown, light: 0xc4ffe0 }) };
     this.design.draw(still, spin, counter);
     this.parts.push(new Structure(this.group, still, palette, false), new Structure(this.wheel, spin, palette, false), new Structure(this.counter, counter, palette, false));
   }

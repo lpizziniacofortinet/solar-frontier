@@ -10,7 +10,7 @@ export const pathfinder: Blueprint = {
   lights: { side: [7.35, 0.2, 2.6], nose: [1.7, -1.3, -18.6], strobes: [[0, 9.2, -5], [-6.8, 0.2, -4.2], [6.8, 0.2, -4.2]], windows: [0, 1, 2, 3, 4].map((i) => [2.92, 0.35, -16.4 + i * 0.95]) },
   jets: { nose: [2.7, -0.2, -17.5], tail: [0, 0.6, 15.5], side: [7.2, 0, 2] },
   legs: [[2, -1.2, -14.5], [2.2, -1.5, 14.5]],
-  build({ paint, dark, trim, steel, black, glass, grating, radiator, add, box, loft, tube }) {
+  build({ paint, dark, trim, steel, black, glass, grating, foil, radiator, add, box, loft, tube }) {
     // Cabin, with a wide window and a glass dome on top for looking at things.
     loft([section(1.2, 0.5, -20.4, -0.5), section(2.3, 1.1, -18.8, -0.35), section(2.9, 1.5, -15.6, -0.1), section(2.9, 1.5, -11.8, 0), section(2.0, 1.2, -10.2, 0.1)], paint);
     loft([section(1.35, 0.16, -19, 0.55), section(1.95, 0.75, -17.2, 1), section(2.05, 0.85, -15.6, 1.15)], glass);
@@ -35,7 +35,7 @@ export const pathfinder: Blueprint = {
     add(new THREE.PlaneGeometry(1.7, 22.6).rotateX(-Math.PI / 2).translate(0, 1.06, 1.2), grating);
     // Tanks: the reason to own one.
     for (const s of [-1, 1]) for (const z of [-4.2, 2.6]) {
-      add(new THREE.SphereGeometry(3.05, 22, 14).translate(s * 4.1, 0.1, z), paint);
+      add(new THREE.SphereGeometry(3.05, 22, 14).translate(s * 4.1, 0.1, z), foil);
       add(new THREE.TorusGeometry(3.08, 0.13, 6, 28).translate(s * 4.1, 0.1, z), trim);
       add(new THREE.TorusGeometry(3.08, 0.1, 6, 28).rotateY(Math.PI / 2).translate(s * 4.1, 0.1, z), steel);
       box(1.2, 0.5, 0.9, s * 1.3, 0.1, z, dark);

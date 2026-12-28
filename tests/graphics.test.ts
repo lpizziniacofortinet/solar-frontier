@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { GRAPHICS, Pace, QUALITIES } from '../src/render/Pace';
+import { STATIONS } from '../src/data/stations';
 import { BLUEPRINTS } from '../src/render/ShipView';
 import { Hull, section } from '../src/render/ships/kit';
 import { soften, softness } from '../src/render/SoftShadow';
@@ -39,6 +40,11 @@ describe('graphics that follow the frame rate', () => {
     expect(pace.watch(4)).toBe(false);
     expect(GRAPHICS.length).toBe(QUALITIES.length + 1);
   });
+});
+
+describe('the finest wear', () => {
+  it('is left out at Low only', () => { expect(QUALITIES.map((q) => q.wear)).toEqual([false, true, true]); });
+  it('comes with grown stations at other stars, and never round the Sun', () => { for (const s of STATIONS) expect(s.body.paint).toBeUndefined(); });
 });
 
 describe('soft shadows', () => {

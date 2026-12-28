@@ -109,6 +109,16 @@ How the design serves them:
   at all for space when nothing is within 3 km. To let a new thing take part, call `shades()` on its group and `takesShade()` in its material.
 - Hulls have to be closed skins that face outwards, or they shade themselves. `Hull.build` sees to that.
 
+## Surfaces and heat
+
+- **Finishes** (`weathered` in `render/weather.ts`) are worked out in the shader from the place on the hull, with no picture files. Besides dirt and dust a finish can ask for `chips` (paint worn
+  to the metal along seams, and scratches), `tiles` (ceramic on whatever faces down, against the heat of entry), `foil`, and `grown`. Low leaves the chips and scratches out (`FINE`), and
+  they fade by themselves where they are finer than a pixel.
+- **Heat.** `heatGlow` gives the colour of hot metal. Engine bells (`bell`) are stained by it and glow with the thrust; radiators (`pipes`) follow slowly and cool more slowly still. A hull
+  (`burns`) glows from 40% of the heat it stands, most where it meets the air, and goes on glowing for a while after it has left it (`uBurn`, set in `Renderer.burn`). All of it is only looks.
+- **Grown stations.** Three in ten stations at other stars have ribbed, pearly walls and greenish lamps (`GROWN` in `StationView.ts`). Their plan is that of the design they follow, so ships
+  dock as anywhere else.
+
 ## Shapes: asteroids, wrecks and things with holes
 
 - **Asteroids** come in eight shapes (`sim/RockShape.ts`): a height over every direction, with craters, that the rules and the picture both use. Each rock stretches its shape a little its

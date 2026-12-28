@@ -1,3 +1,4 @@
+import { FINE } from './weather';
 import * as THREE from 'three';
 import type { AirState, Snapshot } from '../core/Simulation';
 import { freight } from '../sim/Missions';
@@ -259,6 +260,7 @@ export class Renderer {
       for (const station of this.stations) station.update(frame.eph, eye, pixels, seconds, this.lit, dt);
       lampWork();
     }
+    FINE.value = Number(this.pace.quality.wear);
     LENS.value = pixels * this.gl.getPixelRatio();
     TIME.value = seconds % 10_000;
     const near = this.nearest;
@@ -292,6 +294,7 @@ export class Renderer {
     this.push.lerp(turn.clone().sub(this.lastTurn).divideScalar(Math.max(dt, 1e-3) * 2), 1 - Math.exp(-dt * 12));
     this.lastTurn.copy(turn);
     const cargo = (cargoTonnes(state.cargo) + freight(state.missions.active)) / specOf(state.ship).cargo;
+    this.burn(state, attitude, air.heading);
     if (external) this.ship.update(state.ship.thrust, this.push, cargo, !!state.landed || !!state.docking?.site, seconds, dt);
     else this.cockpit.update(state.ship, dt);
     this.brakeGlow(state.ship.thrust, external, seconds, dt);
@@ -516,6 +519,15 @@ export class Renderer {
     const [red, green, blue] = share.map((c) => Math.exp(-column * (c / mean) ** 2 * 1.15));
     this.air.sunlight.setRGB(red, green, blue);
     this.air.daylight = 0.97 * Math.min(1, air[3] * 3) * Math.min(1, thick * 1.6) * Math.max(0, Math.min(1, up * 5 + 0.7));
+  }
+
+  /** A hull that nears what it stands glows, first where it meets the air, and for a while after it has left it. */
+  private burn(state: GameState, attitude: THREE.Quaternion, heading: Vec3): void {
+    const { value } = this.ship.around.uniforms.uBurn, share = state.ship.heat / (specOf(state.ship).heatLimit * 100);
+    value.w = Math.max(0, Math.min(1.1, (share - 0.4) / 0.6));
+    if (length(heading) < 0.5) return;
+    const way = new THREE.Vector3(heading.x, heading.y, heading.z).applyQuaternion(attitude.clone().invert());
+    value.set(way.x, way.y, way.z, value.w);
   }
 
   private light(state: GameState, frame: Snapshot, sunSeen: number, external: boolean, dt: number): void {
