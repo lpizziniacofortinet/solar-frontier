@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { GRAPHICS, Pace, QUALITIES } from '../src/render/Pace';
 import { KINDS, MOST, type Matter, Particles } from '../src/render/Particles';
+import { STARS, starNamed } from '../src/data/catalogue';
+import { NEBULAE } from '../src/data/nebulae';
 import { STATIONS } from '../src/data/stations';
 import { BLUEPRINTS } from '../src/render/ShipView';
 import { Hull, section } from '../src/render/ships/kit';
@@ -77,6 +79,19 @@ describe('sparks and gas', () => {
     const out = [0, 0, 0, 0];
     for (const kind of Object.values(KINDS)) { kind.look(1, out); for (const v of out) expect(v).toBeCloseTo(0, 6); }
   });
+});
+
+describe('clouds in the sky', () => {
+  it('hang only over stars that there are, and never over the Sun', () => {
+    for (const id of Object.keys(NEBULAE)) expect(starNamed(id)).toBeDefined();
+    expect(NEBULAE.sol).toBeUndefined();
+    expect(Object.keys(NEBULAE).length).toBeLessThan(STARS.length / 2);
+  });
+  it('stay faint enough for stars and ships to be seen before them', () => {
+    for (const n of Object.values(NEBULAE)) for (const v of [n.bright, n.dark, n.threads]) { expect(v).toBeGreaterThan(0); expect(v).toBeLessThanOrEqual(1); }
+    for (const n of Object.values(NEBULAE)) expect(n.bright).toBeLessThanOrEqual(0.8);
+  });
+  it('hold still at Low and drift above it', () => { expect(QUALITIES.map((q) => q.clouds)).toEqual([0, 1, 2]); });
 });
 
 describe('soft shadows', () => {

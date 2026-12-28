@@ -5,6 +5,7 @@ import { lightYears, placeOf } from '../sim/Sector';
 import { type Vec3, dot, length, normalize, scale, sub } from '../sim/math';
 import { equatorialToSim } from '../sim/OrbitalMechanics';
 import { NOISE, UV_TO_DIR } from './glsl';
+import { NebulaView } from './NebulaView';
 
 const STAR_COUNT = 16000;
 
@@ -19,6 +20,8 @@ export class SkyView {
 
   /** The stars that a ship can jump to, which stand somewhere else in the sky of each other. */
   private readonly near: THREE.Points;
+  /** The cloud that some other stars have in their sky. */
+  readonly nebula: NebulaView;
   private sunRadius = 1;
   /** The colour of this star against the Sun's, and of its light on worlds, which is much paler. */
   private readonly hue = { value: new THREE.Color(1, 1, 1) };
@@ -151,12 +154,14 @@ export class SkyView {
     }));
     this.glow.renderOrder = 5;
     this.glow.frustumCulled = false;
-    this.group.add(band, points, this.near, this.zodiac, this.sunDisc, this.glow);
+    this.nebula = new NebulaView(renderer, this.stars.uniforms.uDim as { value: number });
+    this.group.add(band, points, this.nebula.mesh, this.near, this.zodiac, this.sunDisc, this.glow);
   }
 
   /** Show the sky of another star, which is `radius` km across the middle to the edge. */
   enter(starId: string, radius: number): void {
     this.sunRadius = radius;
+    this.nebula.enter(starId);
     const star = starNamed(starId)!, own = new THREE.Color(star.color), sun = new THREE.Color(starNamed('sol')!.color);
     this.hue.value.setRGB(own.r / sun.r, own.g / sun.g, own.b / sun.b);
     const { r, g, b } = this.hue.value, most = Math.max(r, g, b);

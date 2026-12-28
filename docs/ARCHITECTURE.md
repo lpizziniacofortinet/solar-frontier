@@ -128,6 +128,13 @@ How the design serves them:
   every effect gets fewer by the same share (`sparks` in `Pace.ts`).
 - Ships shed them in `ShipView.shed` (engines, jets, leaks below 45% hull), fights in `CraftView` (hits, missiles, broken ships), the mining laser in `CutterView`. All of it is only looks.
 
+## Nebulae
+
+- Thirteen stars have a cloud in their sky (`data/nebulae.ts`); the Solar System keeps its own. `render/NebulaView.ts` paints it once on a cube of 1,024 pixels a side while the ship is in
+  the tunnel, together with a small cube of currents (a flow map). That takes about 32 MB on the graphics card and is given back at the next jump.
+- Each frame draws the picture twice, pulled along the currents and half a cycle of 80 seconds apart, and fades from one to the other. Medium leaves out the finest wisps, and Low draws one still picture.
+- It is drawn after the stars and before everything else, so its dust hides stars and never a ship or a world.
+
 ## Shapes: asteroids, wrecks and things with holes
 
 - **Asteroids** come in eight shapes (`sim/RockShape.ts`): a height over every direction, with craters, that the rules and the picture both use. Each rock stretches its shape a little its

@@ -268,6 +268,7 @@ export class Renderer {
       lampWork();
     }
     FINE.value = Number(this.pace.quality.wear);
+    this.sky.nebula.level = this.pace.quality.clouds;
     LENS.value = pixels * this.gl.getPixelRatio();
     TIME.value = seconds % 10_000;
     const near = this.nearest;
