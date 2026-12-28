@@ -94,6 +94,8 @@ On the ground, stand over the pad, level the ship and sink below 30 m/s. A hard 
 3. Press **J** with the nose on it. The ship stops half a kilometre short.
 4. Press **B** to cut, and keep the nose on the rock. Each tonne goes into the hold. **B** again stops.
 
+Beside a few of the asteroids drifts an old wreck. There is nothing to salvage, but it is worth a look.
+
 **On solid moons and planets**: buy a **mining rig** on the Inventory page (2,600 cr, 5 t of the hold, five at most). Land on open ground,
 where the right display shows what lies below, and press **B** to set it up. It digs by itself while you are away, until its bunker is full.
 Come back, land beside it and press **B** to load the hold. The Inventory page lists your rigs and sets course for them.

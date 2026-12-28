@@ -10,7 +10,7 @@ export const sentinel: Blueprint = {
   lights: { side: [8.1, 0.1, 6], nose: [1.2, -0.95, -11.6], strobes: [[-8.2, 4.1, 9.7], [8.2, 4.1, 9.7], [0, -1.6, 1]], windows: [] },
   jets: { nose: [1.8, 0, -11], tail: [0, 0.3, 9.6], side: [7.6, 0, 5] },
   legs: [[1.3, -0.8, -8.5], [3.4, -1.1, 6]],
-  build({ paint, dark, trim, steel, black, glass, radiator, add, box, loft, tube }) {
+  build({ paint, dark, trim, steel, black, glass, grating, radiator, add, box, loft, tube }) {
     loft([section(0.7, 0.25, -14.6, -0.35, 0.3), section(1.9, 0.8, -11.2, -0.15, 0.3), section(3.3, 1.35, -5, 0.05, 0.3), section(4.3, 1.6, 2, 0.15, 0.3), section(4.2, 1.6, 8, 0.2, 0.3), section(3.4, 1.3, 10.2, 0.2, 0.3)], paint);
     // Raised armour over the cabin, with only a slit left open.
     loft([section(0.9, 0.08, -10.4, 0.75, 0.3), section(1.5, 0.5, -8.4, 1.05, 0.3), section(1.65, 0.62, -7.2, 1.2, 0.3)], glass);
@@ -46,6 +46,7 @@ export const sentinel: Blueprint = {
       ]).build(), dark);
       for (let i = 0; i < 4; i++) box(1.6, 0.14, 0.5, s * 2.4, 1.86, 3.2 + i * 1.2, radiator);
       box(1.3, 0.8, 0.3, s * 2.9, 0.5, -4.9, black);
+      add(new THREE.PlaneGeometry(1.24, 0.74).rotateY(Math.PI).translate(s * 2.9, 0.5, -5.12), grating);
     }
   },
 };

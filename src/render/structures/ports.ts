@@ -35,6 +35,9 @@ function pad(k: Kit, x: number, z: number, r: number): void {
       if (i % 2) block(k, 'trim', 1.6, 0.3, r * 0.2, r * 0.82, TOP - 0.1, 0);
     }, 0.2);
     k.round(8, () => block(k, 'steel', 5, 9, 3, r * 0.93 + 3, TOP - 9.6, 0));
+    // A net round the edge, for whoever or whatever is blown off it.
+    k.washer('mesh', r * 0.96, r + 7, 3, 0, TOP - 0.9, 0, 48); k.ring('steel', r + 7, 0.25, 0, TOP - 0.9, 0, 48, 4);
+    k.round(16, () => k.beam('steel', [r * 0.95, TOP - 3, 0], [r + 7, TOP - 1, 0], 0.4));
     for (let i = 0; i < 5; i++) block(k, 'steel', 7, 0.5, 1.4, r * 0.38, TOP - 0.8 - i * 0.55, r + 0.6 + i * 1.3);
     k.add('soot', new THREE.CircleGeometry(r * 0.5, 40).rotateX(-Math.PI / 2), new THREE.Matrix4().makeTranslation(0, TOP + 0.13, 0));
   });
@@ -87,7 +90,7 @@ function cab(k: Kit, x: number, y: number, z: number, r: number, sides = 8): voi
 
 function mast(k: Kit, x: number, y: number, z: number, h: number): void {
   k.beam('steel', [x, y, z], [x, y + h, z], 1);
-  for (const [at, w] of [[0.3, 9], [0.55, 6], [0.8, 4]]) k.box('steel', w, 0.6, 0.6, x, y + h * at, z);
+  for (const [at, w] of [[0.3, 9], [0.55, 6], [0.8, 4]]) { k.box('steel', w, 0.6, 0.6, x, y + h * at, z); k.sheet('mesh', w * 0.9, 3, 1.5, x, y + h * at + 1.8, z, 0, Math.PI / 2); }
 }
 
 /** A barrel-roofed shed with its door to the south. */
@@ -115,6 +118,7 @@ function tank(k: Kit, x: number, z: number, r: number, h: number): void {
   k.tube('roof', r, r, h, x, h / 2 - 0.5, z, 20);
   k.tube('trim', r + 0.3, r + 0.3, 2, x, h * 0.74, z, 20);
   k.tube('steel', r * 0.6, r * 0.98, 2.4, x, h + 0.6, z, 20);
+  k.washer('grate', r, r + 2.2, 1.5, x, h * 0.86, z, 28); k.ring('steel', r + 2.2, 0.14, x, h * 0.86 + 1.4, z, 28, 4);
   block(k, 'steel', 1.2, h + 2, 0.6, x, 0, z + r + 0.3);
 }
 

@@ -16,7 +16,7 @@ export const wayfarer: Blueprint = {
   },
   jets: { nose: [2.6, -0.5, -15], tail: [0, 0.3, 12.6], side: [8.2, 0.5, 6.5] },
   legs: [[2.2, -0.9, -13], [3, -1.2, 9.5]],
-  build({ paint, dark, trim, steel, black, glass, radiator, add, box, loft }) {
+  build({ paint, dark, trim, steel, black, glass, grating, radiator, add, box, loft }) {
     // Command module: blunt nose, wrap-round glazing with frames, and a brow over it.
     loft([section(0.9, 0.35, -17.6, -0.55), section(2.0, 0.75, -16, -0.5), section(2.75, 1.05, -12.4, -0.35), section(2.75, 1.2, -8.6, -0.2), section(1.9, 1.1, -7, -0.1)], paint);
     loft([section(1.15, 0.12, -15.7, 0.25), section(1.75, 0.62, -13.9, 0.75), section(1.95, 0.8, -11.8, 0.95)], glass);
@@ -47,6 +47,11 @@ export const wayfarer: Blueprint = {
     for (const s of [-1, 1]) {
       add(new THREE.CylinderGeometry(0.13, 0.13, 13.4, 6).rotateX(Math.PI / 2).translate(s * 0.95, 0.85, -0.2), steel);
       add(new THREE.CylinderGeometry(0.13, 0.13, 13.4, 6).rotateX(Math.PI / 2).translate(s * 0.95, -0.35, -0.2), steel);
+    }
+    // Walkways along the spine, and grating between its rails.
+    for (const s of [-1, 1]) {
+      add(new THREE.PlaneGeometry(13.2, 1.1).rotateY(Math.PI / 2).translate(s * 0.96, 0.25, -0.2), grating);
+      add(new THREE.PlaneGeometry(2.6, 13).rotateX(-Math.PI / 2).translate(s * 2.2, -1.06, -0.2), grating);
     }
     // Empty cradles stay visible.
     for (const { at: [x, , z] } of this.crates) for (const e of [-1.4, 1.4]) box(1.9, 0.14, 0.2, Math.sign(x) * 1.75, -0.95, z + e, steel);

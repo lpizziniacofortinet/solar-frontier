@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Geometry } from './Kit';
+import { CUT_PARTS } from '../cutouts';
 
 /** What gives off light, and how strongly for its area. */
 const SOURCES: Record<string, number> = { light: 1, guide: 0.8, hot: 2.4 };
 /** Finishes that are neither walls nor lamps. */
-const IGNORED = new Set(['soot']);
+const IGNORED = new Set(['soot', ...CUT_PARTS]);
 
 export interface Lamp { at: [number, number, number]; color: THREE.Color; power: number }
 

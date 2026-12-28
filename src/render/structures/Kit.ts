@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plated, wrapPanels } from '../plating';
 import { shades } from '../ContactShade';
+import { CUT_PARTS, cutout } from '../cutouts';
 import { type Finish, type Surroundings, lit, weathered } from '../weather';
 
 /** The finishes a structure is made of. Each becomes one mesh. */
 export type Part =
   | 'hull' | 'dark' | 'trim' | 'accent' | 'steel' | 'roof' | 'panel' | 'glass' | 'garden' | 'field' | 'rock' | 'ice' | 'liquid' | 'white'
+  | 'grate' | 'web' | 'mesh'
   | 'light' | 'guide' | 'hot' | 'soot';
 
 export type Point = [number, number, number];
@@ -33,8 +35,8 @@ export class Kit {
 
   /** Plates are laid on before a piece is turned into place, so that they follow its walls. */
   add(part: Part, g: THREE.BufferGeometry, at?: THREE.Matrix4): void {
-    const laid = part === 'soot' ? g.toNonIndexed() : wrapPanels(g, this.plate);
-    if (part !== 'soot') (laid.attributes.uv as THREE.BufferAttribute).applyMatrix3(new THREE.Matrix3().makeTranslation((this.count * 0.37) % 1, (this.count * 0.61) % 1));
+    const own = part === 'soot' || CUT_PARTS.has(part), laid = own ? g.toNonIndexed() : wrapPanels(g, this.plate);
+    if (!own) (laid.attributes.uv as THREE.BufferAttribute).applyMatrix3(new THREE.Matrix3().makeTranslation((this.count * 0.37) % 1, (this.count * 0.61) % 1));
     // Every window has a number of its own, by which it is bright or dim.
     if (part === 'light') laid.setAttribute('seed', new THREE.BufferAttribute(new Float32Array(laid.attributes.position.count).fill(chance(this.count)), 1));
     this.count++;
@@ -112,6 +114,23 @@ export class Kit {
     }
   }
 
+  /**
+   * A flat sheet with holes in it, `tile` metres to one repeat of its pattern. It faces up, or +z when `tip` is a quarter turn; a quarter turn of `roll` stands its length upright.
+   * Patterns that must end cleanly at an edge get a whole number of repeats.
+   */
+  sheet(part: 'grate' | 'web' | 'mesh', w: number, h: number, tile: number, x = 0, y = 0, z = 0, turn = 0, tip = 0, roll = 0): void {
+    const g = new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2).rotateX(tip).rotateZ(roll), uv = g.attributes.uv, across = Math.max(1, Math.round(w / tile)), along = part === 'web' ? 1 : Math.max(1, Math.round(h / tile));
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * across, uv.getY(i) * along);
+    this.add(part, g, new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
+  }
+
+  /** A flat ring of the same. */
+  washer(part: 'grate' | 'mesh', inner: number, outer: number, tile: number, x = 0, y = 0, z = 0, sides = 40): void {
+    const g = new THREE.RingGeometry(inner, outer, sides).rotateX(-Math.PI / 2), uv = g.attributes.uv, p = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / tile, p.getZ(i) / tile);
+    this.add(part, g, new THREE.Matrix4().makeTranslation(x, y, z));
+  }
+
   /** A dish that looks up, with its horn on three legs. */
   dish(r: number, x = 0, y = 0, z = 0, part: Part = 'white'): void {
     const curve: THREE.Vector2[] = [];
@@ -125,6 +144,21 @@ export class Kit {
       this.beam('steel', [x + Math.cos(a) * r * 0.7, y + r * 0.16, z + Math.sin(a) * r * 0.7], horn, Math.max(0.3, r * 0.018));
     }
     this.tube('dark', r * 0.05, r * 0.09, r * 0.12, ...horn, 8);
+  }
+
+  /** A light dish of wire mesh on ribs, for long waves. */
+  wireDish(r: number, x = 0, y = 0, z = 0, ribs = 12): void {
+    const depth = 0.3 * r, curve = Array.from({ length: 9 }, (_, i) => new THREE.Vector2(Math.max(0.01, (r * i) / 8), depth * (i / 8) ** 2));
+    const g = new THREE.LatheGeometry(curve, 36), uv = g.attributes.uv, p = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 5, p.getZ(i) / 5);
+    this.add('mesh', g, new THREE.Matrix4().makeTranslation(x, y, z));
+    for (let i = 0; i < ribs; i++) for (let k = 0; k < 4; k++) {
+      const a = (i / ribs) * TURN, at = (t: number): Point => [x + Math.cos(a) * r * t, y + depth * t * t - r * 0.012, z + Math.sin(a) * r * t];
+      this.beam('steel', at(k / 4), at((k + 1) / 4), Math.max(0.25, r * 0.012));
+    }
+    this.ring('steel', r, Math.max(0.2, r * 0.012), x, y + depth, z, 36, 5);
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * TURN; this.beam('steel', [x + Math.cos(a) * r * 0.6, y + depth * 0.36, z + Math.sin(a) * r * 0.6], [x, y + r * 0.7, z], Math.max(0.25, r * 0.014)); }
+    this.tube('dark', r * 0.05, r * 0.08, r * 0.1, x, y + r * 0.7, z, 8);
   }
 
   /** A frame of solar cells lying flat, `l` long on the z axis. */
@@ -184,7 +218,7 @@ const plain = (color: number, roughness: number, metalness: number, more: THREE.
 /** How each finish takes dirt and reflects. */
 const WEAR: Partial<Record<Part, Finish>> = {
   hull: { grime: 0.6 }, dark: { grime: 0.7 }, roof: { grime: 0.75 }, trim: { grime: 0.5 }, accent: { grime: 0.5 }, white: { grime: 0.35 },
-  steel: { grime: 0.45, mirror: 0.1 }, panel: { grime: 0.12, mirror: 0.08 }, glass: { grime: 0.08, mirror: 0.16 }, liquid: { grime: 0, mirror: 0.05, dusty: false },
+  steel: { grime: 0.45, mirror: 0.1 }, grate: { grime: 0.5 }, web: { grime: 0.45 }, mesh: { grime: 0.2 }, panel: { grime: 0.12, mirror: 0.08 }, glass: { grime: 0.08, mirror: 0.16 }, liquid: { grime: 0, mirror: 0.05, dusty: false },
   garden: { grime: 0, mirror: 0.03 }, field: { grime: 0, rough: 0.5, dusty: false }, rock: { grime: 0.2, rough: 0.9 }, ice: { grime: 0.1, rough: 0.55, mirror: 0.02 },
 };
 
@@ -195,6 +229,7 @@ export function finishes(p: Palette, around: Surroundings): Record<Part, THREE.M
   const leaves = (stone ??= stoneTexture());
   const made: Record<Part, THREE.Material> = {
     steel: plain(0x8a949a, 0.45, 0.42),
+    grate: cutout('grate', 0x7c868c), web: cutout('web', 0x8f999f), mesh: cutout('mesh', 0xb4bcc0),
     panel: plain(0x1b3560, 0.24, 0.35),
     glass: plain(0x1d4657, 0.12, 0.3, { emissive: 0x12313c, emissiveIntensity: 0.9 }),
     garden: plain(0x3d5f38, 0.22, 0.05, { map: leaves, emissive: 0x5c8a3c, emissiveIntensity: 0.2, emissiveMap: leaves }),

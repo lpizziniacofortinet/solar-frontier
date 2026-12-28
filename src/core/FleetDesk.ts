@@ -4,7 +4,7 @@ import type { CelestialBody } from '../sim/CelestialBody';
 import { AU, TICK } from '../sim/constants';
 import { load, unload } from '../sim/Inventory';
 import {
-  type Vec3, add, addScaled, cross, distance, dot, fromAxisAngle, length, lerp, multiply, nlerp, normalize, normalizeQuat, perpendicular, rotate, scale, sub, vec,
+  type Quat, type Vec3, add, addScaled, cross, distance, dot, fromAxisAngle, length, lerp, multiply, nlerp, normalize, normalizeQuat, perpendicular, rotate, scale, sub, vec,
 } from '../sim/math';
 import type { ActiveMission } from '../sim/Missions';
 import { courseTo, shipGlobal } from '../sim/Navigation';
@@ -20,6 +20,11 @@ import { Weight } from './RadioDesk';
 /** One flash of a laser, in the frame that the ships move in. */
 export interface Shot { by: string; from: Vec3; to: Vec3; beam: boolean; foe: boolean; left: number }
 export interface Missile { position: Vec3; velocity: Vec3; prey: string; by: string; age: number; damage: number }
+/** What is left of a ship that was shot down. It drifts on for a while. */
+export interface Hulk { id: string; kind: Craft['kind']; specId: string; attitude: Quat; position: Vec3; velocity: Vec3; age: number }
+/** Seconds that a hulk is drawn, and how many at once. */
+export const HULK_TIME = 120;
+const HULKS = 3;
 /** Something that went off: a hit on a shield or a hull, a missile, or a ship. */
 export interface Burst { position: Vec3; velocity: Vec3; size: number; age: number; kind: 'shield' | 'hull' | 'ship'; on: string }
 export type FleetCue = 'pulse' | 'shield' | 'missile' | 'boom' | 'raiders';
@@ -40,6 +45,8 @@ export class FleetDesk extends Desk {
   shots: Shot[] = [];
   missiles: Missile[] = [];
   bursts: Burst[] = [];
+  /** Broken hulls of ships that were shot down. Scenery only: they are not saved, and nothing collides with them. */
+  hulks: Hulk[] = [];
   cues: FleetCue[] = [];
   /** Guns shut down until they have cooled. */
   jammed = false;
@@ -151,14 +158,14 @@ export class FleetDesk extends Desk {
   /** The ships move in the pilot's frame, so they change it together. */
   shift(position: Vec3, velocity: Vec3, refId: string): void {
     for (const c of this.all) { c.ship.position = add(c.ship.position, position); c.ship.velocity = add(c.ship.velocity, velocity); c.ship.refId = refId; }
-    for (const m of [...this.missiles, ...this.bursts]) { m.position = add(m.position, position); m.velocity = add(m.velocity, velocity); }
+    for (const m of [...this.missiles, ...this.bursts, ...this.hulks]) { m.position = add(m.position, position); m.velocity = add(m.velocity, velocity); }
     this.shots = [];
   }
 
   /** Forget everyone: the pilot has docked, or lost the ship. */
   clear(): void {
     Object.assign(this.state, { craft: [], contact: null });
-    this.shots = []; this.missiles = []; this.bursts = [];
+    this.shots = []; this.missiles = []; this.bursts = []; this.hulks = [];
     this.demand = this.inspected = null;
     this.snared = this.snag = this.help = 0;
     this.burning = this.jammed = false;
@@ -176,6 +183,9 @@ export class FleetDesk extends Desk {
     this.shots = this.shots.filter((s) => s.left > 0);
     for (const b of this.bursts) { b.age += TICK; b.position = addScaled(b.position, b.velocity, TICK); }
     this.bursts = this.bursts.filter((b) => b.age < (b.kind === 'ship' ? 2.6 : 0.4));
+    if (state.warp.effective > 1) this.hulks = [];
+    for (const h of this.hulks) { h.age += TICK; h.position = addScaled(h.position, h.velocity, TICK); }
+    this.hulks = this.hulks.filter((h) => h.age < HULK_TIME).slice(-HULKS);
     this.trigger();
     this.hunt();
     if (!held) {
@@ -316,6 +326,7 @@ export class FleetDesk extends Desk {
     if (ship.hull > 0) return;
     const { position, velocity } = ship;
     this.bursts.push({ position, velocity, size: c.kind === 'pod' ? 0.03 : 0.12, age: 0, kind: 'ship', on: c.id });
+    if (c.kind !== 'pod') this.hulks.push({ id: c.id, kind: c.kind, specId: ship.specId, attitude: { ...ship.attitude }, position, velocity, age: 0 });
     this.cues.push('boom');
     this.sim.radio.cut(c.id);
     this.lanes.delete(c.id);

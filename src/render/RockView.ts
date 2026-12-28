@@ -38,7 +38,7 @@ function chance(x: number, y: number, k: number): number {
 }
 
 /** A weathered boulder with flat breaks in it. */
-function boulder(detail: number): THREE.BufferGeometry {
+export function boulder(detail: number): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new THREE.Vector3();
   const cuts = Array.from({ length: 9 }, (_, i) => ({ n: new THREE.Vector3(chance(i, 1, 0) - 0.5, chance(i, 2, 0) - 0.4, chance(i, 3, 0) - 0.5).normalize(), at: 0.62 + 0.25 * chance(i, 4, 0) }));
   for (let i = 0; i < p.count; i++) {

@@ -1,6 +1,7 @@
 import { AU } from './constants';
 import { type Quat, type Vec3, clamp, conjugate, fromAxisAngle, length, normalize, rotate, vec } from './math';
 import { hash } from './random';
+import { SHAPES, reach } from './RockShape';
 
 /**
  * The rocks of the main belt. Like prices, they are worked out from their place alone: each stands in a
@@ -31,6 +32,9 @@ export interface Rock {
   at: Vec3;
   /** Mean radius, km. */
   size: number;
+  /** Which of the shapes it has, and how that is stretched along its own axes, so that no two look the same. */
+  shape: number;
+  axes: Vec3;
   spin: Vec3;
   /** rad/s. */
   turn: number;
@@ -59,6 +63,7 @@ function rockIn(x: number, y: number, z: number, chance: number): Rock | null {
   return {
     id, name: `${letter('1')}${letter('2')}-${100 + Math.floor(n('3') * 900)}`,
     at: vec((x + n('x')) * CELL, (y + n('y')) * CELL, (z + n('z')) * CELL), size,
+    shape: Math.floor(n('f') * SHAPES), axes: vec(0.88 + 0.24 * n('i'), 0.88 + 0.24 * n('j'), 0.88 + 0.24 * n('k')),
     spin: normalize(vec(n('u') - 0.5, n('v') - 0.5, n('w') - 0.5)), turn: 0.002 + 0.012 * n('t'),
     kind, tonnes: Math.round((kind === 'rich' ? 8 : 16) + 12 * size),
   };
@@ -95,16 +100,10 @@ export function rockAt(id: string): Rock | null {
 /** Attitude of a tumbling rock. */
 export const rockTurn = (rock: Rock, time: number): Quat => fromAxisAngle(rock.spin, (time * rock.turn) % (2 * Math.PI));
 
-/** The lumpy shape that all rocks share: where the point `v` of a unit ball goes. */
-export function lump(v: Vec3): Vec3 {
-  const k = 1 + 0.22 * Math.sin(v.x * 3.1 + 1) * Math.sin(v.y * 2.7 + 2) + 0.13 * Math.sin(v.z * 6.3 + v.x * 4) + 0.06 * Math.sin(v.y * 13 + v.z * 9);
-  return vec(v.x * k * 1.25, v.y * k * 0.8, v.z * k);
-}
-
 /** Distance from a rock's centre to its surface, towards a direction given in the simulation's axes. */
 export function rockRadius(rock: Rock, direction: Vec3, time: number): number {
   const d = rotate(conjugate(rockTurn(rock, time)), direction);
-  return rock.size * length(lump(normalize(vec(d.x / 1.25, d.y / 0.8, d.z))));
+  return rock.size * reach(rock.shape, rock.axes, d);
 }
 
 /** What the next tonne out of a rock turns out to be. Always the same for the same tonne. */

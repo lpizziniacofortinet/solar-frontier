@@ -27,6 +27,10 @@ function berth(k: Kit): void {
     k.box('dark', 16, 10, 10, 25, 192, 0);
     k.box('trim', 3, 11, 11, 18, 192, 0);
     for (let i = 0; i < 6; i++) k.box('guide', 2, 5, 2, 29, 118 + i * 14, 0);
+    // A lift shaft up the back of each arm: braced on three sides, with gratings where it stops.
+    for (const z of [-5, 5]) k.beam('steel', [47, 110, z], [47, 196, z], 0.9);
+    k.sheet('web', 86, 9, 11, 47, 153, 0, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 5; i++) k.sheet('grate', 9, 13, 3, 42.5, 122 + i * 17, 0);
   });
 }
 
@@ -48,6 +52,8 @@ function spoke(k: Kit, from: number, to: number, r: number, y = 0): void {
       k.beam('steel', [x, h, i % 2 ? 7 : -7], [next, h, i % 2 ? -7 : 7], 0.9);
     }
   }
+  // Walkways in the trusses.
+  for (const s of [-1, 1]) k.sheet('grate', l, 7, 3.5, (from + to) / 2, y + s * r * 1.6 - 0.8, 0);
   for (let i = 0; i < l / 20; i++) if (chance(i + r) > 0.3) k.box('light', 3, 1.2, 0.8, from + 14 + i * 20, y + 3, r * 0.94);
 }
 
@@ -109,7 +115,10 @@ const meridian: StationDesign = {
     still.round(2, () => { still.beam('steel', [0, -285, 0], [70, -285, 0], 3); for (let j = 0; j < 4; j++) still.box('white', 40, 26, 1, 52, -285, (j - 1.5) * 9); }, Math.PI / 2);
     still.ball('dark', 22, 0, -345);
     still.ring('steel', 23, 1.6, 0, -345);
-    for (const s of [-1, 1]) still.at(s * 20, -225, 0, 0, () => { still.beam('steel', [0, 0, 0], [s * 26, 0, 26], 2); still.dish(17, s * 26, 2, 26); });
+    for (const s of [-1, 1]) still.at(s * 20, -225, 0, 0, () => { still.beam('steel', [0, 0, 0], [s * 26, 0, 26], 2); still.wireDish(19, s * 26, 2, 26); });
+    // Braces behind the solar wings.
+    still.round(2, () => { for (const z of [-1, 1]) still.sheet('web', 224, 12, 14, 152, -287.5, z * 13); });
+    still.washer('grate', 38, 50, 4, 0, 34.6, 0, 32);
   },
 };
 
@@ -140,6 +149,8 @@ const tranquility: StationDesign = {
     // The spine, and the freight on it.
     still.tube('hull', 14, 14, 360, 0, -160, 0, 12);
     still.lattice('steel', 46, 46, 350, 16, 2.4, 0, -340);
+    // Platforms inside the spine, for the crews who sort the freight.
+    for (let i = 0; i < 7; i++) still.washer('grate', 14.5, 31, 4, 0, -52 - i * 45, 0, 4);
     still.round(4, (side) => {
       for (let row = 0; row < 15; row++) for (const col of [-1, 0, 1]) for (let deep = 0; deep < 3; deep++) {
         const pick = chance(side * 211 + row * 17 + col * 5 + 3);
@@ -158,6 +169,8 @@ const tranquility: StationDesign = {
           for (const z of [-9, 9]) still.beam('steel', [x, i % 2 ? 9 : -9, z], [x + 19, i % 2 ? -9 : 9, z], 1.3);
           still.beam('steel', [x, 9, -9], [x, 9, 9], 1.2);
         }
+        still.sheet('grate', 247, 9, 4, 147, 9.8, 0);
+        for (const y of [-6.6]) still.sheet('mesh', 110, 44, 4, 214, -44 + y + 7, 0);
         still.box('dark', 20, 14, 26, 214, 16);
         still.box('light', 10, 4, 0.8, 214, 18, 13.4);
         for (const x of [176, 252]) still.beam('steel', [x, -9, 0], [x, -44, 0], 1.4);
@@ -225,6 +238,9 @@ const tharsis: StationDesign = {
       still.box('hull', 84, 46, 60); still.box('trim', 88, 5, 62, 0, 23); still.box('trim', 88, 5, 62, 0, -23);
       still.box('dark', 70, 34, 1, 0, 0, 30.4);
       for (let i = 0; i < 6; i++) still.box('steel', 1.6, 34, 1.6, (i - 2.5) * 13, 0, 31);
+      // A landing in front, and a screen against stray grit over it.
+      still.sheet('grate', 84, 22, 4, 0, -24, 41); still.sheet('mesh', 84, 16, 4, 0, 27.6, 38);
+      for (const x of [-41, 41]) { still.beam('steel', [x, -24, 30], [x, -24, 52], 1); still.beam('steel', [x, 25, 30], [x, 27.6, 46], 0.8); }
       still.box('light', 66, 1.6, 1.4, 0, 18, 31); still.box('light', 66, 1.6, 1.4, 0, -18, 31);
       for (const s of [-1, 1]) for (let i = 0; i < 4; i++) still.box('guide', 2, 2, 2, s * 39, (i - 1.5) * 10, 31);
     });
@@ -281,6 +297,8 @@ const galileo: StationDesign = {
           }
         }
         still.tube('dark', 8, 14, 9, x, y + r + 1, 0, 12);
+        // Walkways round the waist of the tank.
+        still.washer('grate', r + 1, r + 9, 3, x, y + 3.4, 0, 48); still.ring('steel', r + 9, 0.5, x, y + 3.4, 0, 48, 4); still.ring('steel', r + 9, 0.4, x, y + 7.6, 0, 48, 4);
         still.beam('hull', [12, y + r + 3, 0], [x, y + r + 3, 0], 4, 8);
         still.beam('steel', [14, y, 0], [x - r, y, 0], 7, 8);
         still.box('guide', 2.4, 2.4, 2.4, x + r + 2, y, 0);
@@ -341,6 +359,8 @@ const huygens: StationDesign = {
     still.lattice('steel', 22, 22, 80, 5, 1.4, 0, -240);
     still.at(0, -236, 0, 0, () => still.dish(124, 0, 0, 0), Math.PI);
     still.round(12, () => still.beam('steel', [11, -200, 0], [104, -264, 0], 1.5));
+    // Wire dishes that listen to what is far below.
+    still.round(2, () => still.at(62, -66, 0, 0, () => { still.beam('steel', [-38, 0, 0], [0, 0, 0], 2); still.at(0, 0, 0, 0, () => still.wireDish(30, 0, 1, 0), 1.1); }), 0.9);
     // Booms, with an instrument at each end.
     still.round(4, (i) => {
       const l = i % 2 ? 190 : 330;

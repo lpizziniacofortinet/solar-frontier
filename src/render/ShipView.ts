@@ -7,6 +7,7 @@ import { sentinel } from './ships/sentinel';
 import { swallow } from './ships/swallow';
 import { wayfarer } from './ships/wayfarer';
 import { type Finish, Surroundings, lit, weathered } from './weather';
+import { cutout, cutoutMap } from './cutouts';
 import { plating, wrapPanels } from './plating';
 import { shades } from './ContactShade';
 
@@ -57,7 +58,11 @@ export class ShipView {
       parent.add(mesh);
       return mesh;
     };
+    // The sheet of plates covers 8 metres and a pane of grating a little over one.
+    const grating = own(weathered(cutout('grate', 0x79838a), this.around, { grime: 0.45 }));
+    grating.alphaMap = fineGrate();
     const yard: Yard = {
+      grating,
       paint: material(livery?.paint ?? plan.paint, 0.55, 0.05), dark, trim: material(livery?.trim ?? plan.trim, 0.6, 0.05), steel, black: material(0x20262a, 0.8, 0.2, false),
       glass: own(weathered(new THREE.MeshStandardMaterial({ color: 0x1f5063, roughness: 0.12, metalness: 0.25, emissive: 0x0b2a36, emissiveIntensity: 0.7, side: THREE.DoubleSide, flatShading: true }), this.around, { grime: 0.05, mirror: 0.16 })),
       radiator: this.radiators,
@@ -219,6 +224,12 @@ export class ShipView {
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     for (const m of this.materials) m.dispose();
   }
+}
+
+let grate: THREE.Texture | null = null;
+function fineGrate(): THREE.Texture {
+  if (!grate) { grate = cutoutMap('grate').clone(); grate.repeat.set(7, 7); }
+  return grate;
 }
 
 let glowMap: THREE.CanvasTexture | null = null;

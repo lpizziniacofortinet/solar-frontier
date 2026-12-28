@@ -4,9 +4,9 @@ import type { Quality } from './Pace';
 /** Solid things near the viewer are on this layer as well, and only they are searched. */
 const SOLID = 1;
 
-/** Let what stands in a group shade its corners. Glass, light and flames are left out. */
+/** Let what stands in a group shade its corners. Glass, light and flames are left out, and so are gratings, whose holes the search does not know. */
 export function shades(group: THREE.Object3D): void {
-  group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && !o.material.transparent) o.layers.enable(SOLID); });
+  group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && !o.material.transparent && !o.material.alphaMap) o.layers.enable(SOLID); });
 }
 
 /** What the materials read. Space and the ship are drawn one after the other, and each time these are set anew. */

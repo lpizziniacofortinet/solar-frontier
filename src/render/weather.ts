@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { takesShade } from './ContactShade';
+import { cutsOut } from './cutouts';
 import { grain } from './grain';
 import type { Bounce } from './structures/Bounce';
 
@@ -75,12 +76,13 @@ const HEAD = /* glsl */ `
  */
 export function weathered<M extends THREE.MeshStandardMaterial>(material: M, around: Surroundings, finish: Finish = {}): M {
   const { grime = 0.6, rough = 0, mirror = 0, dusty = true } = finish;
-  material.customProgramCacheKey = () => `weathered ${grime} ${rough} ${mirror} ${dusty}`;
+  material.customProgramCacheKey = () => `weathered ${grime} ${rough} ${mirror} ${dusty} ${!!material.alphaMap}`;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, around.uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOwn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position;');
     takesShade(shader);
+    if (material.alphaMap) cutsOut(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${HEAD}`)
       .replace('#include <map_fragment>', /* glsl */ `

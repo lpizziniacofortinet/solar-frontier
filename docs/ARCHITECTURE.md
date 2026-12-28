@@ -32,7 +32,7 @@ The brief's module names, and where each one lives:
 | Stations | `sim/Stations.ts` (docking computer), `render/StationView.ts`, `render/PortView.ts`, `render/structures/`, `cockpit/pages/TradePage.ts` |
 | Economy, Inventory | `sim/Economy.ts`, `sim/Inventory.ts` |
 | Flying in by hand | `sim/Approach.ts` (guidance and catch), `render/WorkView.ts` (frames of light) |
-| Mining | `sim/Asteroids.ts`, `sim/Rigs.ts`, `data/deposits.ts`, `core/MinerDesk.ts`, `render/AsteroidView.ts`, `render/WorkView.ts` |
+| Mining | `sim/Asteroids.ts`, `sim/RockShape.ts`, `sim/Rigs.ts`, `data/deposits.ts`, `core/MinerDesk.ts`, `render/AsteroidView.ts`, `render/WorkView.ts` |
 | Other ships, fights, the law | `sim/Traffic.ts` (timetable), `sim/Pilots.ts` (how they fly and aim), `core/FleetDesk.ts` (meetings, weapons, police), `data/weapons.ts`, `render/CraftView.ts` |
 | Other stars | `data/catalogue.ts` (the stars), `sim/Sector.ts` (makes up their systems), `sim/Route.ts`, `core/JumpDesk.ts`, `render/Worlds.ts`, `render/TunnelView.ts`, star chart in `render/MapView.ts` |
 | People on the radio | `data/voices.ts` (their words), `core/RadioDesk.ts` (who calls, and answers), `cockpit/RadioScreen.ts`, `cockpit/faces.ts`; the set that folds down is `radioSet` in `cockpit/CockpitGeometry.ts` |
@@ -108,6 +108,17 @@ How the design serves them:
   the sky each point sees (GTAO). Materials take it off the light that comes from all round, not off direct sunlight. It is worked out apart for space and for the ship or cabin, and not
   at all for space when nothing is within 3 km. To let a new thing take part, call `shades()` on its group and `takesShade()` in its material.
 - Hulls have to be closed skins that face outwards, or they shade themselves. `Hull.build` sees to that.
+
+## Shapes: asteroids, wrecks and things with holes
+
+- **Asteroids** come in eight shapes (`sim/RockShape.ts`): a height over every direction, with craters, that the rules and the picture both use. Each rock stretches its shape a little its
+  own way. Far rocks have 300 triangles, those in the middle distance 2,400, and only the nearest is cut finely, a few milliseconds a frame (`relief` in `Pace.ts` says how finely). Pits
+  too small for that are drawn by the shader, down to the size of a few pixels. No shape may reach beyond `FURTHEST`, as ships look out for rocks only that far.
+- **Boulders** (`Litter` in `render/AsteroidView.ts`) lie on the nearest rock within a kilometre of the ship. They are all lower than the 20 m at which the ship is held off the ground.
+- **Wrecks** (`render/WreckView.ts`) are the hull of a real ship, cut and bitten, a few milliseconds a frame. They stand for ships just shot down (`hulks` in `FleetDesk`, gone after two
+  minutes and not saved), for the wrecks of rescue jobs, and for old ones beside one asteroid in fourteen. Nothing collides with them.
+- **Cut-outs** (`render/cutouts.ts`) are flat sheets with holes in their picture: gratings, braces, wire mesh and torn plates. `Kit.sheet`, `Kit.washer` and `Kit.wireDish` lay them on
+  stations and ports, and `grating` in a shipyard on ships. They cast shadows with holes, and stay out of the lamplight and contact shade, which would take them for solid.
 
 ## Worlds and surroundings
 

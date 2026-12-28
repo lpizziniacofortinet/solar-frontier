@@ -10,7 +10,7 @@ export const atlas: Blueprint = {
   lights: { side: [9.6, 0.1, 19], nose: [4, -2.4, -24.9], strobes: [[0, 13.4, 16.5], [-8, 5.6, 23], [8, 5.6, 23], [0, -5.6, 0]], windows: [0, 1, 2, 3].map((i) => [3.02, 8.2, 14.2 + i * 1.2]) },
   jets: { nose: [6.6, 0, -23], tail: [0, 0, 22], side: [9.4, 0, 18] },
   legs: [[6, -4.4, -21.6], [6.6, -4.4, 18.6]],
-  build({ paint, dark, trim, steel, black, glass, radiator, add, box, loft, tube }) {
+  build({ paint, dark, trim, steel, black, glass, grating, radiator, add, box, loft, tube }) {
     // Blunt bow, a shield for what is behind it.
     loft([section(4.6, 2.6, -25.6, 0, 0.35), section(7.4, 4.8, -23.4, 0, 0.35), section(7.8, 5.2, -20.4, 0, 0.35), section(6.4, 4.2, -18.8, 0, 0.35)], paint);
     box(9.4, 1.1, 0.4, 0, 0, -25.6, black);
@@ -23,6 +23,8 @@ export const atlas: Blueprint = {
       for (const s of [-1, 1]) { box(0.4, 11, 0.4, s * 7.1, 0.1, z, dark); for (const y of [-5.4, 5.6]) box(14.4, 0.3, 0.4, 0, y, z, dark); }
     }
     for (const s of [-1, 1]) for (const y of [-5.4, 5.6]) tube(s * 7.1, y, -19, 14, 0.16, 0.16, steel, 6);
+    // Walkways along the four edges of the cage.
+    for (const s of [-1, 1]) for (const y of [-5.2, 5.8]) add(new THREE.PlaneGeometry(1.8, 32.6).rotateX(-Math.PI / 2).translate(s * 6.3, y, -2.4), grating);
     // Engine house.
     loft([section(6.6, 4.2, 13.4, 0.1, 0.25), section(8.4, 5.2, 15.4, 0.1, 0.25), section(8.4, 5.2, 21.6, 0.1, 0.25), section(6.8, 4.4, 24.2, 0.1, 0.25)], paint);
     for (const s of [-1, 1]) {

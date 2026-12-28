@@ -14,6 +14,7 @@ import { HIGHEST, PAD, groundRadius } from '../sim/Surface';
 import { isSolid } from '../sim/Terrain';
 import { Cockpit, type Hit } from '../cockpit/Cockpit';
 import { MAP_WINDOW } from '../cockpit/pages/MapPage';
+import { TOUCH_SPEED, rockRadius, rocksRound } from '../sim/Asteroids';
 import { AsteroidView } from './AsteroidView';
 import { CameraRig, SEAT } from './CameraRig';
 import { InstrumentBand } from './InstrumentBand';
@@ -263,7 +264,7 @@ export class Renderer {
     const near = this.nearest;
     this.buoys.update(ready && near && near.distance < 40 && near instanceof StationView ? near : null, seconds);
     if (ready) this.ground.update(frame.eph, eye);
-    this.asteroids.update(eye, this.gl.getPixelRatio(), state.time, state.ship.refId === 'sun' && !state.autopilot ? length(state.ship.velocity) : Infinity, frame.eph.position.ceres);
+    this.asteroids.update(eye, this.gl.getPixelRatio(), state.time, state.ship.refId === 'sun' && !state.autopilot ? length(state.ship.velocity) : Infinity, frame.eph.position.ceres, this.pace.quality.relief);
     this.lane.update(work.approach, frame.eph.position[state.ship.refId], eye, seconds);
     this.cutter.update(state.drill !== null, work.rock, frame, eye, seconds, dt);
     this.cloud.update(state.cloud, state.time, eye, seconds);
@@ -443,6 +444,16 @@ export class Renderer {
   private keepAboveGround(state: GameState, frame: Snapshot): void {
     const body = this.system.get(state.ship.refId);
     const p = this.rig.camera.position;
+    if (body.id === 'sun' && this.rig.mode === 'external' && frame.eph.position.ceres && length(state.ship.velocity) < TOUCH_SPEED) {
+      // Nor into an asteroid.
+      const eye = add(frame.shipPosition, vec(p.x * METRE, p.y * METRE, p.z * METRE));
+      for (const rock of rocksRound(eye)) {
+        const from = sub(eye, rock.at), d = length(from);
+        if (d > rock.size * 1.6 + 0.1) continue;
+        const up = scale(from, 1 / d), short = rockRadius(rock, up, state.time) + 0.016 - d;
+        if (short > 0) p.addScaledVector(new THREE.Vector3(up.x, up.y, up.z), short / METRE);
+      }
+    }
     const from = add(sub(frame.shipPosition, frame.eph.position[body.id]), vec(p.x * METRE, p.y * METRE, p.z * METRE));
     const r = length(from);
     if (!isSolid(body.id) || r > body.radius + HIGHEST) return;

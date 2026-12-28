@@ -10,7 +10,7 @@ export const packhorse: Blueprint = {
   lights: { side: [6.5, -0.6, 0], nose: [2.6, -1.5, -18.1], strobes: [[0, 5.7, -10.6], [-6.4, 2.4, 16.5], [6.4, 2.4, 16.5]], windows: [0, 1, 2].map((i) => [3.33, 1.1, -14.6 + i * 1.1]) },
   jets: { nose: [3.2, 0.3, -17], tail: [0, 0, 16.5], side: [6.6, -0.5, 4] },
   legs: [[2.4, -1.4, -14], [5.6, -1.6, 14.2]],
-  build({ paint, dark, trim, steel, black, glass, radiator, add, box, loft, tube }) {
+  build({ paint, dark, trim, steel, black, glass, grating, radiator, add, box, loft, tube }) {
     // Cab: upright, with a big sloping windscreen, like a lorry's.
     loft([section(2.6, 1.2, -18.3, -0.5, 0.25), section(3.2, 1.7, -17, -0.2, 0.25), section(3.3, 2.5, -14.6, 0.6, 0.25), section(3.3, 2.7, -10.8, 0.8, 0.25), section(2.6, 2.0, -9.4, 0.4, 0.25)], paint);
     loft([section(2.55, 0.12, -17.1, 1.5, 0.2), section(2.75, 0.75, -15.6, 2.2, 0.2), section(2.8, 0.85, -14.4, 2.45, 0.2)], glass);
@@ -32,6 +32,7 @@ export const packhorse: Blueprint = {
       for (let i = 0; i < 5; i++) box(0.3, 3.6, 0.3, s * 5.35, 1.6, -7.45 + i * 5.2, dark);
     }
     for (let i = 0; i < 10; i++) box(12, 0.5, 0.5, 0, -0.45, -7.5 + i * 2.6, i % 2 ? dark : steel);
+    add(new THREE.PlaneGeometry(10.1, 24.4).rotateX(-Math.PI / 2).translate(0, -0.16, 4.2), grating);
     // Handling arm folded along the middle.
     box(0.5, 0.5, 12, 0, 3.75, 3.5, trim); box(0.8, 4, 0.8, 0, 1.6, 9.8, dark); add(new THREE.SphereGeometry(0.7, 10, 8).translate(0, 3.75, 9.8), steel);
 

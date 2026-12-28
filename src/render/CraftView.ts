@@ -1,17 +1,23 @@
 import * as THREE from 'three';
+import { rocksRound, inBelt } from '../sim/Asteroids';
+import { hash, pick } from '../sim/random';
+import { FURTHEST } from '../sim/RockShape';
 import type { Burst, FleetDesk, Shot } from '../core/FleetDesk';
 import type { Snapshot } from '../core/Simulation';
 import { commodity } from '../data/commodities';
 import { type Vec3, add, addScaled, length, sub } from '../sim/math';
 import { specOf } from '../sim/Spacecraft';
 import { type Craft, YOU } from '../sim/Traffic';
+import { WreckView } from './WreckView';
 import { BLUEPRINTS, ShipView, glowSprite } from './ShipView';
 
 /** Ships closer than this are drawn as models, and only so many of them; the rest are lights. */
-const MODEL = 16, MODELS = 6;
+const MODEL = 16, MODELS = 6, WRECKS = 3;
+/** The share of asteroids that an old wreck drifts beside. */
+const OLD = 0.07;
 const v3 = (v: Vec3) => new THREE.Vector3(v.x, v.y, v.z);
 const LIVERY: Record<string, { paint: number; trim: number } | undefined> = {
-  patrol: { paint: 0xe4ebf0, trim: 0x2f6fc4 }, pirate: { paint: 0x5a4a48, trim: 0xb8281c }, wreck: { paint: 0x4c4a48, trim: 0x3a3230 },
+  patrol: { paint: 0xe4ebf0, trim: 0x2f6fc4 }, pirate: { paint: 0x5a4a48, trim: 0xb8281c }, wreck: { paint: 0x8b8781, trim: 0x7a4a38 },
 };
 const TRADERS = [0xd9d5c8, 0xb9c4c0, 0xc9b38c, 0x9fb0c4, 0xc7a59a];
 const LAMP: Record<string, number> = { trader: 0xffe2b4, patrol: 0x8fc0ff, pirate: 0xff7a5a, pod: 0xffb547, wreck: 0xff5040 };
@@ -25,6 +31,8 @@ export class CraftView {
   nearest = Infinity;
   closest: THREE.Vector3 | null = null;
   private readonly models = new Map<string, ShipView>();
+  /** Ships in pieces: those just shot down, those whose crews wait for help, and old ones beside asteroids. */
+  private readonly wrecks = new Map<string, WreckView>();
   private readonly pods = new Map<string, THREE.Mesh>();
   private readonly lights = new Map<string, THREE.Sprite>();
   private readonly bolts: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[] = [];
@@ -53,12 +61,13 @@ export class CraftView {
     const first = all.find(({ c }) => c.kind !== 'pod');
     this.nearest = first && first.d < MODEL ? first.d : Infinity;
     this.closest = first ? v3(first.p) : null;
-    const near = new Set(all.filter(({ c, d }) => c.kind !== 'pod' && d < MODEL).slice(0, MODELS).map(({ c }) => c.id));
+    const near = new Set(all.filter(({ c, d }) => c.kind !== 'pod' && d < MODEL && c.kind !== 'wreck').slice(0, MODELS).map(({ c }) => c.id));
     for (const [id, m] of this.models) if (!near.has(id)) { m.dispose(); this.models.delete(id); }
     const ids = new Set(all.map(({ c }) => c.id));
     for (const [id, l] of this.lights) if (!ids.has(id)) { l.removeFromParent(); l.material.dispose(); this.lights.delete(id); }
     for (const [id, l] of this.pods) if (!ids.has(id)) { l.removeFromParent(); this.pods.delete(id); }
 
+    this.ruins(fleet, all, at, frame, eye, sun, sunSeen, seconds);
     for (const { c, p, d } of all) {
       if (near.has(c.id)) this.model(c, p, sun, sunSeen, seconds, dt);
       if (c.kind === 'pod' && d < 12) {
@@ -103,6 +112,40 @@ export class CraftView {
     const load = c.cargo ? c.cargo.tonnes / specOf(c.ship).cargo : 0;
     m.update(c.kind === 'wreck' ? 0 : c.ship.thrust, new THREE.Vector3(w.x, w.y, w.z).multiplyScalar(0.6), load, c.mood === 'lane' && c.ship.thrust === 0, seconds, dt);
     m.around.look(m.group.quaternion, v3(p).multiplyScalar(-1000), sun, new THREE.Vector3(0, -1, 0), 0, new THREE.Color(0, 0, 0), new THREE.Color(0.02, 0.025, 0.03).multiplyScalar(sunSeen));
+  }
+
+  /** One wreck is worked on in a frame at most. */
+  private ruins(fleet: FleetDesk, all: { c: Craft; p: Vec3; d: number }[], at: (p: Vec3, v: Vec3) => Vec3, frame: Snapshot, eye: Vec3, sun: THREE.Vector3, sunSeen: number, seconds: number): void {
+    const wanted: { id: string; specId: string; kind: string; p: Vec3; turn: THREE.Quaternion; spread: number; age: number; pieces: number }[] = [];
+    const quat = (q: Craft['ship']['attitude']) => new THREE.Quaternion(q.x, q.y, q.z, q.w);
+    for (const { c, p, d } of all) if (c.kind === 'wreck' && d < MODEL) wanted.push({ id: c.id, specId: c.ship.specId, kind: 'wreck', p, turn: quat(c.ship.attitude), spread: 3, age: seconds * 0.25, pieces: 3 });
+    // Thrown apart at first, then drifting.
+    for (const h of fleet.hulks) wanted.push({ id: h.id, specId: h.specId, kind: h.kind, p: at(h.position, h.velocity), turn: quat(h.attitude), spread: 14 * (1 - Math.exp(-h.age * 0.8)) + h.age * 0.9, age: 15 * (1 - Math.exp(-h.age)) + h.age, pieces: 4 });
+    if (frame.eph.position.ceres && inBelt(eye)) for (const r of rocksRound(eye)) {
+      if (Math.hypot(r.at.x - eye.x, r.at.y - eye.y, r.at.z - eye.z) > MODEL * 2 || hash(`${r.id}.old`) > OLD) continue;
+      const a = hash(`${r.id}.way`) * 7, out = r.size * FURTHEST * 1.12 + 0.25;
+      wanted.push({ id: `old.${r.id}`, specId: pick(Object.keys(BLUEPRINTS), `${r.id}.hulk`), kind: 'wreck', p: sub(add(r.at, { x: Math.cos(a) * out, y: 0.1, z: Math.sin(a) * out }), eye), turn: new THREE.Quaternion().setFromEuler(new THREE.Euler(a, a * 3, 0)), spread: 9, age: seconds * 0.2, pieces: 3 });
+    }
+    const near = wanted.map((w) => ({ ...w, d: length(w.p) })).filter((w) => w.d < MODEL).sort((a, b) => a.d - b.d).slice(0, WRECKS), ids = new Set(near.map((w) => w.id));
+    for (const [id, w] of this.wrecks) if (!ids.has(id)) { w.dispose(); this.wrecks.delete(id); }
+    let making = 1;
+    for (const w of near) {
+      let view = this.wrecks.get(w.id);
+      if (!view) {
+        const shade = [...w.id].reduce((n, ch) => n + ch.charCodeAt(0), 0);
+        view = new WreckView(w.id, w.specId, LIVERY[w.kind] ?? { paint: TRADERS[shade % TRADERS.length], trim: BLUEPRINTS[w.specId].trim }, w.pieces);
+        this.wrecks.set(w.id, view);
+      }
+      if (!view.group.parent) {
+        if (making-- < 1 || !view.step(4)) continue;
+        this.group.add(view.group);
+      }
+      view.group.position.copy(v3(w.p));
+      view.group.quaternion.copy(w.turn);
+      view.update(w.spread, w.age);
+      view.around.look(view.group.quaternion, v3(w.p).multiplyScalar(-1000), sun, new THREE.Vector3(0, -1, 0), 0, new THREE.Color(0, 0, 0), new THREE.Color(0.02, 0.025, 0.03).multiplyScalar(sunSeen));
+      if (w.d < this.nearest) { this.nearest = w.d; this.closest = v3(w.p); }
+    }
   }
 
   private fire(shots: Shot[], own: Vec3, ship: Vec3, eye: Vec3, pixels: number): void {
