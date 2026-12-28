@@ -34,7 +34,7 @@ kbd { font: inherit; color: var(--amber); margin-right: 7px; }
 .menu.paused { background: #05080bdb; }
 .menu h1 { font-size: clamp(36px, 5vw, 64px); line-height: 1.05; font-weight: 400; letter-spacing: -.02em; color: #f2f6f4; }
 .intro p { max-width: 46ch; font-size: 16px; margin-top: 14px; }
-.intro .buttons { margin-top: 24px; } .intro button { font-size: 16px; padding: 11px 20px; }
+.intro .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; } .intro button { font-size: 16px; padding: 11px 20px; }
 .help { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px 32px; }
 .help h2 { color: var(--cyan); padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .help dl { display: grid; gap: 3px; }
